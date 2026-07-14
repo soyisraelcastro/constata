@@ -1,0 +1,306 @@
+"""
+capa4_repse.py — Validación de Servicios Especializados (REPSE)
+Verifica cumplimiento del Art. 15-D CFF y obligaciones de registro STPS.
+Fundamento: Art. 15-D CFF, Art. 27 Fr. I LISR, Art. 15-A LSS
+Reforma: Ley Federal del Trabajo / Reforma Outsourcing (DOF 23/04/2021)
+"""
+
+from typing import Dict, List, Any, Optional
+
+# ── Claves UNSPSC que activan revisión REPSE ──────────────────────────────────
+CLAVES_REPSE: Dict[str, str] = {
+    # Limpieza
+    "76111500": "Servicios de limpieza de edificios",
+    "76111501": "Servicios de limpieza de instalaciones",
+    "76111502": "Servicios de limpieza industrial",
+    "76111503": "Servicios de limpieza de exteriores",
+    # Seguridad privada
+    "92101500": "Servicios de seguridad privada",
+    "92101501": "Servicios de vigilancia",
+    "92101502": "Servicios de guardias de seguridad",
+    # Recursos humanos y nómina
+    "80100000": "Servicios de gestión de recursos humanos",
+    "80101500": "Servicios de personal temporal",
+    "80101501": "Servicios de personal en renta",
+    "80111700": "Servicios de administración de nómina",
+    "80111701": "Servicios de outsourcing de nómina",
+    # TI con personal en sitio del cliente
+    "81110000": "Servicios de tecnología de información",
+    "81111500": "Servicios de soporte técnico en sitio",
+    "81112000": "Servicios de mantenimiento de sistemas en sitio",
+    # Construcción y mantenimiento
+    "72100000": "Servicios de construcción",
+    "72101500": "Servicios de construcción de edificios residenciales",
+    "72101600": "Servicios de construcción de edificios comerciales",
+    "72120000": "Obras de ingeniería civil",
+    "72130000": "Servicios de instalaciones especializadas",
+    "72140000": "Servicios de mantenimiento e instalación",
+    "72141500": "Servicios de mantenimiento de edificios",
+    "72153200": "Servicios de mantenimiento de instalaciones industriales",
+    # Logística con personal
+    "78101500": "Servicios de transporte de personal",
+    "78101600": "Servicios de logística de personal",
+    "78111700": "Servicios de mensajería con personal dedicado",
+}
+
+# ── Palabras clave en descripción que sugieren servicio de personal ────────────
+KEYWORDS_REPSE = [
+    "limpieza", "aseo", "sanitización", "desinfección",
+    "seguridad", "guardias", "vigilancia", "custodios", "escoltas",
+    "personal", "trabajadores", "empleados", "operadores",
+    "mano de obra", "outsourcing", "subcontratacion", "subcontratación",
+    "nómina", "nomina", "administración de personal", "rh ",
+    "recursos humanos", "reclutamiento", "selección de personal",
+    "mantenimiento", "reparación", "instalación",
+    "construcción", "construccion", "obra", "edificación",
+    "transporte de personal", "traslado de personal",
+]
+
+# ── Consecuencias de incumplimiento ──────────────────────────────────────────────
+CONSECUENCIAS_REPSE = {
+    "sin_registro": {
+        "deduccion_isr": "NO_PERMITIDA",
+        "acreditamiento_iva": "NO_PERMITIDO",
+        "fundamento": "Art. 15-D CFF, Art. 27 Fr. I LISR",
+        "descripcion": (
+            "El gasto NO es deducible para ISR y el IVA NO es acreditable. "
+            "El receptor asume responsabilidad solidaria por cuotas IMSS e INFONAVIT "
+            "no pagadas por el prestador (Art. 15-A LSS)."
+        ),
+        "multa_stps_min": 11_740,
+        "multa_stps_max": 117_390,
+    },
+    "registro_vencido": {
+        "deduccion_isr": "EN_RIESGO",
+        "acreditamiento_iva": "EN_RIESGO",
+        "fundamento": "Art. 15-D CFF — renovación anual obligatoria",
+        "descripcion": (
+            "El registro REPSE requiere renovación anual. "
+            "Si venció, el gasto queda en riesgo de no deducibilidad."
+        ),
+    },
+    "cumple": {
+        "deduccion_isr": "PERMITIDA",
+        "acreditamiento_iva": "PERMITIDO",
+        "fundamento": "Art. 15-D CFF cumplido",
+        "descripcion": "El prestador cuenta con registro REPSE vigente.",
+    },
+}
+
+# ── Puntuación REPSE adicional al scoring general ─────────────────────────────
+SCORING_REPSE = {
+    "sin_registro_repse": 60,
+    "registro_repse_vencido": 40,
+    "sin_contrato_escrito": 30,
+    "nomina_baja_vs_ingresos": 40,
+    "sin_datos_imss_trabajadores": 50,
+}
+
+
+def _es_descripcion_repse(descripcion: str) -> bool:
+    """Determina si una descripción sugiere un servicio de personal (REPSE)."""
+    if not descripcion:
+        return False
+    texto = descripcion.lower()
+    return any(kw in texto for kw in KEYWORDS_REPSE)
+
+
+def validar_repse(cfdi: Dict, contexto_repse: Optional[Dict] = None) -> Dict[str, Any]:
+    """
+    Verifica si el CFDI corresponde a un servicio especializado y valida cumplimiento REPSE.
+
+    Args:
+        cfdi: Dict parseado del CFDI.
+        contexto_repse: Dict con información de cumplimiento:
+            - registro_repse (bool | None): True=tiene, False=no tiene, None=no verificado
+            - registro_vigente (bool | None): True=vigente, False=vencido
+            - tiene_contrato_escrito (bool | None)
+            - tiene_info_imss_trabajadores (bool | None)
+            - nomina_pct_vs_ingresos (float | None): % de nómina vs ingresos del emisor
+
+    Returns:
+        Dict con:
+            - es_servicio_especializado (bool)
+            - claves_repse_detectadas (list)
+            - descripciones_repse_detectadas (list)
+            - alertas (list)
+            - consecuencias (dict)
+            - score_adicional (int)
+            - formalidades_requeridas (list)
+    """
+    ctx = contexto_repse or {}
+    conceptos = cfdi.get("conceptos", [])
+
+    claves_detectadas = []
+    descripciones_detectadas = []
+    alertas = []
+    score_adicional = 0
+
+    # ── Detectar si es servicio especializado ──────────────────────────────
+    for idx, concepto in enumerate(conceptos):
+        clave = concepto.get("clave_prod_serv", "")
+        descripcion = concepto.get("descripcion", "") or ""
+
+        # Por ClaveProdServ
+        if clave in CLAVES_REPSE:
+            claves_detectadas.append({
+                "idx_concepto": idx,
+                "clave": clave,
+                "descripcion_clave": CLAVES_REPSE[clave],
+                "importe": concepto.get("importe", 0.0),
+            })
+
+        # Por descripción textual (análisis semántico)
+        elif _es_descripcion_repse(descripcion):
+            descripciones_detectadas.append({
+                "idx_concepto": idx,
+                "descripcion": descripcion[:100],
+                "importe": concepto.get("importe", 0.0),
+            })
+
+    es_repse = bool(claves_detectadas or descripciones_detectadas)
+
+    if not es_repse:
+        return {
+            "es_servicio_especializado": False,
+            "claves_repse_detectadas": [],
+            "descripciones_repse_detectadas": [],
+            "alertas": [],
+            "consecuencias": None,
+            "score_adicional": 0,
+            "formalidades_requeridas": [],
+        }
+
+    # ── Es servicio especializado — validar formalidades ──────────────────
+
+    # 1. Registro REPSE
+    registro_repse = ctx.get("registro_repse")
+    registro_vigente = ctx.get("registro_vigente")
+
+    if registro_repse is False:
+        pts = SCORING_REPSE["sin_registro_repse"]
+        score_adicional += pts
+        alertas.append({
+            "tipo": "CRITICO",
+            "codigo": "REPSE_SIN_REGISTRO",
+            "descripcion": (
+                f"⛔ El emisor NO tiene registro en el padrón REPSE de la STPS. "
+                f"Consecuencia: gasto NO deducible para ISR, IVA NO acreditable. "
+                f"Verificar en: https://repse.stps.gob.mx "
+                f"Multa STPS: ${CONSECUENCIAS_REPSE['sin_registro']['multa_stps_min']:,} a "
+                f"${CONSECUENCIAS_REPSE['sin_registro']['multa_stps_max']:,} MXN. "
+                f"Fundamento: Art. 15-D CFF, Art. 27 Fr. I LISR."
+            ),
+            "puntos_score": pts,
+        })
+        consecuencias = CONSECUENCIAS_REPSE["sin_registro"]
+
+    elif registro_repse is True and registro_vigente is False:
+        pts = SCORING_REPSE["registro_repse_vencido"]
+        score_adicional += pts
+        alertas.append({
+            "tipo": "ALTO",
+            "codigo": "REPSE_REGISTRO_VENCIDO",
+            "descripcion": (
+                "⚠️ El emisor tiene registro REPSE pero está vencido. "
+                "El registro requiere renovación anual ante la STPS. "
+                "Mientras esté vencido, la deducción e IVA están en riesgo. "
+                "Solicitar al prestador la renovación de su registro."
+            ),
+            "puntos_score": pts,
+        })
+        consecuencias = CONSECUENCIAS_REPSE["registro_vencido"]
+
+    elif registro_repse is None:
+        alertas.append({
+            "tipo": "PENDIENTE",
+            "codigo": "REPSE_NO_VERIFICADO",
+            "descripcion": (
+                "🔍 No se verificó el registro REPSE del emisor. "
+                "Verificar en: https://repse.stps.gob.mx "
+                "RFC del emisor: " + (cfdi.get("emisor", {}).get("rfc") or "N/D")
+            ),
+            "puntos_score": 0,
+        })
+        consecuencias = {"deduccion_isr": "PENDIENTE_VERIFICACION",
+                         "acreditamiento_iva": "PENDIENTE_VERIFICACION"}
+    else:
+        consecuencias = CONSECUENCIAS_REPSE["cumple"]
+
+    # 2. Contrato escrito
+    if ctx.get("tiene_contrato_escrito") is False:
+        pts = SCORING_REPSE["sin_contrato_escrito"]
+        score_adicional += pts
+        alertas.append({
+            "tipo": "ALTO",
+            "codigo": "REPSE_SIN_CONTRATO",
+            "descripcion": (
+                "⚠️ No se tiene contrato escrito con el prestador de servicios especializados. "
+                "El Art. 15-D CFF exige contrato escrito que delimite el objeto del servicio. "
+                "Sin contrato: la deducción puede ser rechazada en una revisión."
+            ),
+            "puntos_score": pts,
+        })
+
+    # 3. Información cuatrimestral de trabajadores
+    if ctx.get("tiene_info_imss_trabajadores") is False:
+        pts = SCORING_REPSE["sin_datos_imss_trabajadores"]
+        score_adicional += pts
+        alertas.append({
+            "tipo": "CRITICO",
+            "codigo": "REPSE_SIN_INFO_IMSS",
+            "descripcion": (
+                "⛔ El receptor no tiene en su expediente la información cuatrimestral "
+                "de los trabajadores asignados al servicio. "
+                "Requerida: CURP, RFC y número de trabajadores; monto cuotas IMSS pagadas. "
+                "Fecha de entrega: primeros 5 días hábiles de enero, mayo y septiembre. "
+                "Sin esta información: responsabilidad solidaria por cuotas IMSS/INFONAVIT "
+                "(Art. 15-A LSS)."
+            ),
+            "puntos_score": pts,
+        })
+
+    # 4. Nómina del prestador vs. ingresos (señal de empresa sin personal real)
+    nomina_pct = ctx.get("nomina_pct_vs_ingresos")
+    if nomina_pct is not None and nomina_pct < 10:
+        pts = SCORING_REPSE["nomina_baja_vs_ingresos"]
+        score_adicional += pts
+        alertas.append({
+            "tipo": "CRITICO",
+            "codigo": "REPSE_NOMINA_INSUFICIENTE",
+            "descripcion": (
+                f"⛔ La nómina del prestador representa solo {nomina_pct:.1f}% de sus ingresos. "
+                "Para un servicio intensivo en mano de obra, esto es materialmente imposible. "
+                "Señal de que el prestador no tiene el personal para ejecutar el servicio. "
+                "Fundamento: Doctrina Ponce — Pilar P (Personal). "
+                "El SAT puede determinar la inexistencia de la operación."
+            ),
+            "puntos_score": pts,
+        })
+
+    # ── Formalidades que debe conservar el receptor ────────────────────────
+    formalidades_requeridas = [
+        "1. Copia del registro REPSE vigente del prestador (consultar: repse.stps.gob.mx)",
+        "2. Contrato escrito que delimite el objeto del servicio especializado",
+        "3. Número de trabajadores asignados al servicio con CURP y RFC",
+        "4. Monto de cuotas obrero-patronales pagadas al IMSS por esos trabajadores",
+        "5. Documentación entregada en los primeros 5 días hábiles de: enero, mayo y septiembre",
+        "6. CFDI de retenciones e información de pagos (si aplica retención de IVA/ISR)",
+    ]
+
+    return {
+        "es_servicio_especializado": True,
+        "claves_repse_detectadas": claves_detectadas,
+        "descripciones_repse_detectadas": descripciones_detectadas,
+        "alertas": alertas,
+        "consecuencias": consecuencias,
+        "score_adicional": score_adicional,
+        "formalidades_requeridas": formalidades_requeridas,
+        "responsabilidad_solidaria": ctx.get("tiene_info_imss_trabajadores") is False,
+        "marco_legal": [
+            "Art. 15-D CFF — Deducibilidad de servicios especializados",
+            "Art. 27 Fr. I LISR — Requisitos de deducción autorizada",
+            "Art. 15-A LSS — Responsabilidad solidaria del receptor",
+            "DOF 23/04/2021 — Reforma outsourcing LFT/LSS/LISSSTE",
+        ],
+    }
