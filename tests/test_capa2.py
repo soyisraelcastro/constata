@@ -40,8 +40,8 @@ def test_transferencia_no_alerta(cfdi):
     assert validar_materialidad(cfdi(comprobante={"forma_pago": "03", "total": 900000.0})) == []
 
 
-def test_forma_pago_99(cfdi):
-    h = validar_materialidad(cfdi(comprobante={"forma_pago": "99", "metodo_pago": "PPD"}))
+def test_forma_pago_99_con_pue(cfdi):
+    h = validar_materialidad(cfdi(comprobante={"forma_pago": "99", "metodo_pago": "PUE"}))
     assert "Forma de Pago No Definida" in _criterios(h)
 
 

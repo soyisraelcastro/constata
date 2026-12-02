@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 from collections import Counter
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 
 # ── Códigos de Error Oficiales SAT ─────────────────────────────────────────
 # Formato: código → (elemento, atributo, descripción, severidad)
@@ -108,6 +109,29 @@ EXPORTACION_VALIDOS = {"01", "02", "03", "04"}
 OBJETO_IMP_VALIDOS = {"01", "02", "03", "04", "05", "06", "07", "08"}
 TASAS_IVA_VALIDAS = {0.0, 0.08, 0.16}  # Exento, frontera norte, general
 TOLERANCIA = 0.01
+
+
+def _limites(a: float, dec_a: int, b: float, dec_b: Optional[int], dec_resultado: int):
+    """
+    Límites inferior y superior del Anexo 20 para un producto a × b.
+
+    Cada factor puede variar medio dígito de su último decimal declarado
+    (10^-n / 2). El inferior se trunca y el superior se redondea hacia arriba
+    a los decimales del resultado. Si dec_b es None, b se toma exacto
+    (TasaOCuota en los traslados).
+    """
+    da = Decimal(10) ** -dec_a / 2
+    A, B = Decimal(repr(a)), Decimal(repr(b))
+    db = Decimal(0) if dec_b is None else Decimal(10) ** -dec_b / 2
+    q = Decimal(10) ** -max(dec_resultado, 0)
+    inferior = ((A - da) * (B - db)).quantize(q, rounding=ROUND_FLOOR)
+    superior = ((A + da) * (B + db)).quantize(q, rounding=ROUND_CEILING)
+    return inferior, superior
+
+
+def _fuera_de_limites(valor: float, limites) -> bool:
+    v = Decimal(repr(valor))
+    return v < limites[0] or v > limites[1]
 
 
 def _error(codigo: str, detalle: str = "", concepto_idx: Optional[int] = None) -> Dict[str, Any]:
@@ -258,20 +282,23 @@ def validar_capa1(cfdi: Dict, lote: Optional[List[Dict]] = None) -> List[Dict]:
         ))
 
     # ── 11. Validaciones de Conceptos ─────────────────────────────────────────
-    traslados_globales_combinaciones = []
 
     for idx, concepto in enumerate(conceptos):
         # ValorUnitario > 0
         if tipo in {"I", "E", "N"} and concepto.get("valor_unitario", 0.0) <= 0:
             errores.append(_error("CFDI40166", f"ValorUnitario={concepto.get('valor_unitario')}", idx))
 
-        # Importe = Cantidad × ValorUnitario
-        importe_calculado = round(concepto.get("cantidad", 0.0) * concepto.get("valor_unitario", 0.0), 2)
+        # Importe entre los límites de Cantidad × ValorUnitario (Anexo 20)
         importe_cfdi = concepto.get("importe", 0.0)
-        if abs(importe_cfdi - importe_calculado) > TOLERANCIA:
+        lim = _limites(
+            concepto.get("cantidad", 0.0), concepto.get("dec_cantidad", 6),
+            concepto.get("valor_unitario", 0.0), concepto.get("dec_valor_unitario", 6),
+            concepto.get("dec_importe", 2),
+        )
+        if _fuera_de_limites(importe_cfdi, lim):
             errores.append(_error(
                 "CFDI40167",
-                f"Importe CFDI={importe_cfdi:.2f}, Cantidad×ValorUnitario={importe_calculado:.2f}",
+                f"Importe CFDI={importe_cfdi:.2f}, límites permitidos {lim[0]} a {lim[1]}",
                 idx
             ))
 
@@ -310,20 +337,23 @@ def validar_capa1(cfdi: Dict, lote: Optional[List[Dict]] = None) -> List[Dict]:
             if t.get("impuesto") == "002" and tipo_factor == "Tasa" and tasa not in TASAS_IVA_VALIDAS:
                 errores.append(_error("CFDI40179", f"TasaOCuota IVA={tasa} no es 0, 0.08 o 0.16", idx))
 
-            # Importe traslado = Base × TasaOCuota
+            # Importe del traslado entre los límites de Base × TasaOCuota (Anexo 20)
             if tipo_factor == "Tasa" and tasa is not None:
-                importe_esperado = round(t.get("base", 0.0) * tasa, 2)
-                if abs(t.get("importe", 0.0) - importe_esperado) > TOLERANCIA:
+                lim = _limites(
+                    t.get("base", 0.0), t.get("dec_base", 6), tasa, None, t.get("dec_importe", 2)
+                )
+                if _fuera_de_limites(t.get("importe", 0.0), lim):
                     errores.append(_error(
                         "CFDI40180",
-                        f"Importe traslado={t.get('importe'):.2f}, Base×Tasa={importe_esperado:.2f}", idx
+                        f"Importe traslado={t.get('importe'):.2f}, límites permitidos {lim[0]} a {lim[1]}", idx
                     ))
 
-            # Acumular combinaciones para detectar duplicados
-            combo = (t.get("impuesto"), t.get("tipo_factor"), t.get("tasa_o_cuota"))
-            traslados_globales_combinaciones.append(combo)
-
-    # Detectar traslados globales duplicados (mismo impuesto+factor+tasa)
+    # CFDI40218: en el resumen del comprobante no puede repetirse impuesto+factor+tasa.
+    # Los traslados de cada concepto sí se repiten (uno por concepto) y no cuentan aquí.
+    traslados_globales_combinaciones = [
+        (t.get("impuesto"), t.get("tipo_factor"), t.get("tasa_o_cuota"))
+        for t in imp_glob.get("traslados", [])
+    ]
     conteo_combos = Counter(traslados_globales_combinaciones)
     if any(v > 1 for v in conteo_combos.values()):
         errores.append(_error("CFDI40218", "Múltiples traslados con misma combinación impuesto+factor+tasa"))
