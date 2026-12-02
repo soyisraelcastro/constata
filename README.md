@@ -66,7 +66,7 @@ La primera consulta de listas baja unos 45 MB del SAT y los guarda en `~/.sat-de
 | 1 | Validación formal y estatus en el SAT | Anexo 20 RMF, arts. 29 y 29-A CFF |
 | 2 | Lógica de negocio y materialidad | Estándar Ponce, art. 27 LISR |
 | 3 | Indicadores de riesgo y listas del SAT | Arts. 69 y 69-B CFF |
-| 4 | Servicios especializados | Art. 15-D CFF, art. 27 fr. V LISR, art. 15-A LSS |
+| 4 | Servicios especializados | Art. 15-D CFF, art. 27 fr. V LISR, arts. 13 a 15 LFT, art. 15-A LSS |
 
 ### Capa 1. Validación formal
 
@@ -97,8 +97,8 @@ El SAT no publica sus modelos de riesgo. Fuera de las listas, estos indicadores 
 Para limpieza, seguridad, construcción, RH, TI en sitio y otros servicios especializados:
 
 - Detección por clave de producto o descripción.
-- Consecuencias de contratar sin registro: no deducible (art. 15-D CFF y art. 27 fr. V LISR) y responsabilidad solidaria por cuotas (art. 15-A LSS).
-- Formalidades que hay que recabar del contratista.
+- Consecuencias de contratar sin registro: no deducible ni acreditable (art. 15-D CFF), multa también para quien se beneficia (art. 1004-C LFT) y responsabilidad solidaria (art. 14 LFT y art. 15-A LSS).
+- Formalidades: contrato escrito (art. 14 LFT), registro vigente (se renueva cada tres años, art. 15 LFT) y, en cada pago, copia de los CFDI de nómina, del entero de retenciones y de las cuotas IMSS e INFONAVIT (art. 27 fr. V LISR).
 
 La consulta del registro por RFC todavía no está integrada.
 
@@ -137,7 +137,7 @@ resultados/20260615_103000/
 
 ## En desarrollo
 
-- Checklist APIC por proveedor (Activos, Personal, Infraestructura y Capacidad).
+- Checklist APIC por proveedor: activos, personal, infraestructura y capacidad material, los cuatro elementos del primer párrafo del art. 69-B CFF.
 - Consulta de REPSE por RFC.
 
 ---
@@ -156,10 +156,13 @@ Los tests no usan la red: las consultas al SAT se simulan.
 ## Fuentes normativas
 
 - Anexo 20 RMF, estándar técnico del CFDI 4.0, y Matriz de errores CFDI 4.0 del SAT.
-- CFF: arts. 29 y 29-A (comprobantes), 69 y 69-B (listas), 15-D (servicios especializados), 49-Bis (visita domiciliaria).
-- LISR: art. 27, fracciones I, III y V (requisitos de las deducciones).
-- LSS: art. 15-A (responsabilidad solidaria).
+- CFF: arts. 29 y 29-A (comprobantes y su cancelación), 49-Bis (visita por CFDI presuntamente falsos), 69 y 69-B (listas) y 15-D (servicios especializados).
+- LISR: art. 27, fracciones III (pago bancarizado mayor a $2,000 y combustibles) y V (verificación del REPSE al pagar).
+- LFT: arts. 13, 14 y 15 (subcontratación, contrato escrito, registro y responsabilidad solidaria) y 1004-C (multas).
+- LSS: art. 15-A (información cuatrimestral y responsabilidad solidaria).
 - Estándar Ponce: Alejandro Ponce Rivera, “Estándar de Materialidad Fiscal”.
+
+Los artículos se verificaron contra el texto vigente en 2026 con [leyes-mx](https://github.com/soyisraelcastro/leyes-mx), que toma las leyes de la Cámara de Diputados. Últimas reformas en el DOF: CFF 09-04-2026, LISR 01-04-2024, LFT 14-05-2026 y LSS 15-01-2026. El Anexo 20 y la Matriz de errores no están en esa base: vienen directamente del SAT.
 
 Los listados y el estatus vienen de los servicios públicos del SAT a través de [sat-dm](https://github.com/soyisraelcastro/sat-dm).
 

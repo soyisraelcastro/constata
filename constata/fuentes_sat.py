@@ -5,7 +5,7 @@ Constata funciona sin internet solo con los XML. Si está instalado sat-dm
 (`pip install "constata[sat]"`), además consulta:
 
 - Listas del SAT: Art. 69-B CFF (operaciones inexistentes) y Art. 69 CFF
-  (firmes, exigibles, no localizados, cancelados, sentencias).
+  (créditos firmes, exigibles o cancelados, no localizados, sentencias).
 - Estatus de cada CFDI en el servicio público de verificación del SAT
   (Vigente, Cancelado, No Encontrado).
 
