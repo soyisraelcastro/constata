@@ -156,47 +156,82 @@ class _CanvasNumerado(rl_canvas.Canvas):
         self.drawRightString(ancho - 18 * mm, 10 * mm, f"Página {self._pageNumber} de {total}")
 
 
-def _detalle_cfdi(r: Dict, umbral: Optional[int]) -> KeepTogether:
+ANCHO = letter[0] - 36 * mm  # ancho útil de la página (márgenes de 18 mm)
+ORDEN = {"NEGRO": 0, "ROJO": 1, "AMARILLO": 2, "VERDE": 3}
+
+
+def _hallazgos(r: Dict, umbral: Optional[int]) -> List[tuple]:
+    """Hallazgos de un CFDI como (clave, etiqueta en negritas, texto)."""
+    out = []
+    for m in motivos_revision(r, umbral):
+        out.append((("rev", m), "Revisión manual", m))
+    for e in r.get("errores_formales", []):
+        c = e.get("codigo_error_sat", "")
+        out.append((("err", c), c, e.get("descripcion", "")))
+    for x in r.get("hallazgos_materialidad", []):
+        c = x.get("criterio", "")
+        out.append((("mat", c), f"{c} ({x.get('riesgo', '')})", x.get("descripcion", "")))
+    for f in r.get("factores_score", []):
+        if f.get("factor") in ("lista_69b", "lista_69"):
+            continue  # ya están en el motivo de revisión y en los indicadores
+        out.append((("ind", f.get("factor")), f"Indicador (+{f.get('puntos', 0)})", f.get("descripcion", "")))
+    repse = r.get("resultado_repse") or {}
+    if repse.get("es_servicio_especializado"):
+        for a in repse.get("alertas", []):
+            out.append((("repse", a.get("codigo")), "REPSE", a.get("descripcion", "")))
+    return out
+
+
+def _detalle_proveedor(grupo: List[Dict], umbral: Optional[int]) -> List:
+    """Ficha de un proveedor: sus CFDI con alertas y los hallazgos agrupados."""
+    r0 = grupo[0]
+    peor = min((r.get("semaforo", "VERDE") for r in grupo), key=lambda x: ORDEN.get(x, 9))
+    total = sum(r.get("total", 0.0) for r in grupo)
+    n = len(grupo)
     cab = Table([[
-        _p(f"{r.get('emisor_nombre') or 'N/D'} ({r.get('emisor_rfc') or 'N/D'})", "h3"),
-        _p(_dinero(r.get("total", 0.0)), "num"),
-        _chip(r.get("semaforo", "VERDE")),
-    ]], colWidths=[118 * mm, 30 * mm, 22 * mm])
+        _p(f"{r0.get('emisor_nombre') or 'N/D'} ({r0.get('emisor_rfc') or 'N/D'})", "h3"),
+        _p(f"{n} CFDI · {_dinero(total)}", "num"),
+        _chip(peor),
+    ]], colWidths=[ANCHO - 70 * mm, 46 * mm, 24 * mm])
     cab.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (0, 0), 0),
         ("BACKGROUND", (0, 0), (-1, -1), FONDO),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
     ]))
-    partes = [
-        cab,
-        _p(f"UUID {r.get('uuid', 'N/D')} · Fecha {_fecha(r.get('fecha'), 'N/D')} · "
-           f"{r.get('metodo_pago') or 'N/D'} / forma de pago {r.get('forma_pago') or 'N/D'} · "
-           f"Score {r.get('score', 0)}", "gris"),
-    ]
 
+    # Hallazgos agrupados: cuántos CFDI del proveedor los tienen y un ejemplo
+    agrupados: Dict[tuple, list] = {}
+    for r in grupo:
+        vistos = set()
+        for clave, etiqueta, texto in _hallazgos(r, umbral):
+            if clave in vistos:
+                continue
+            vistos.add(clave)
+            agrupados.setdefault(clave, [etiqueta, texto, 0])[2] += 1
     vinetas = []
-    for e in r.get("errores_formales", []):
-        vinetas.append(f"<b>{_t(e.get('codigo_error_sat', ''))}</b>: {_t(e.get('descripcion', ''))}")
-    for h in r.get("hallazgos_materialidad", []):
-        vinetas.append(f"<b>{_t(h.get('criterio', ''))}</b> ({_t(h.get('riesgo', ''))}): {_t(h.get('descripcion', ''))}")
-    for f in r.get("factores_score", []):
-        if f.get("factor") in ("lista_69b", "lista_69"):
-            continue  # se ven en el motivo de revisión y en las listas
-        vinetas.append(f"<b>Indicador</b> (+{f.get('puntos', 0)}): {_t(f.get('descripcion', ''))}")
-    repse = r.get("resultado_repse") or {}
-    if repse.get("es_servicio_especializado"):
-        for a in repse.get("alertas", []):
-            vinetas.append(f"<b>REPSE</b>: {_t(a.get('descripcion', ''))}")
-    motivos = motivos_revision(r, umbral)
-    if motivos:
-        vinetas.insert(0, f"<b>Revisión manual</b>: {_t('; '.join(motivos))}")
+    for etiqueta, texto, cuenta in agrupados.values():
+        cuantos = "" if n == 1 else f" [{'todos' if cuenta == n else f'{cuenta} de {n}'}]"
+        vinetas.append(Paragraph(f"<b>{_t(etiqueta)}</b>{cuantos}: {_t(texto)}", E["chico"], bulletText="•"))
+    if n > 1 and vinetas:
+        vinetas.insert(0, _p("Hallazgos (el texto es el del primer CFDI que lo presenta):", "gris"))
 
-    for v in vinetas:
-        partes.append(Paragraph(v, E["chico"], bulletText="•"))
-    partes.append(Spacer(1, 6))
-    return KeepTogether(partes)
+    filas = [["UUID", "Fecha", "Método / forma", "Total", "Score", ""]]
+    for r in sorted(grupo, key=lambda x: (ORDEN.get(x.get("semaforo"), 9), -x.get("score", 0), -x.get("total", 0))):
+        filas.append([
+            r.get("uuid", "")[:8].upper(),
+            _fecha(r.get("fecha"), "N/D"),
+            f"{r.get('metodo_pago') or 'N/D'} / {r.get('forma_pago') or 'N/D'}",
+            _dinero(r.get("total", 0.0)),
+            str(r.get("score", 0)),
+            _chip(r.get("semaforo", "VERDE")),
+        ])
+    tabla = _tabla(filas, [28 * mm, 26 * mm, 36 * mm, ANCHO - 140 * mm, 26 * mm, 24 * mm],
+                   alinear_derecha=(3, 4))
+
+    bloque = [cab, Spacer(1, 3)]
+    # La cabecera, la tabla y los primeros hallazgos van juntos; el resto puede partirse.
+    return [KeepTogether(bloque + [tabla, Spacer(1, 3)] + vinetas[:3])] + vinetas[3:] + [Spacer(1, 8)]
 
 
 def generar_pdf(
@@ -338,14 +373,21 @@ def generar_pdf(
         h.append(fila)
         h.append(Spacer(1, 3))
 
-    # ── Detalle por CFDI (negro, rojo, amarillo) ──
-    for nivel in ("NEGRO", "ROJO", "AMARILLO"):
-        grupo = [r for r in resultados if r.get("semaforo") == nivel]
-        if not grupo:
-            continue
-        h.append(_p(f"CFDI en {nivel.lower()} ({len(grupo)})", "h2"))
-        for r in sorted(grupo, key=lambda x: (-x.get("score", 0), -x.get("total", 0))):
-            h.append(_detalle_cfdi(r, umbral))
+    # ── Detalle por proveedor (solo CFDI en amarillo, rojo o negro) ──
+    con_alertas = [r for r in resultados if r.get("semaforo") in ("NEGRO", "ROJO", "AMARILLO")]
+    if con_alertas:
+        por_emisor: Dict[str, List[Dict]] = {}
+        for r in con_alertas:
+            por_emisor.setdefault(r.get("emisor_rfc") or "N/D", []).append(r)
+        grupos = sorted(por_emisor.values(), key=lambda g: (
+            min(ORDEN.get(r.get("semaforo"), 9) for r in g),
+            -max(r.get("score", 0) for r in g),
+            -sum(r.get("total", 0.0) for r in g),
+        ))
+        h.append(_p(f"Detalle por proveedor ({len(con_alertas)} CFDI en amarillo, rojo o negro "
+                    f"de {len(grupos)} proveedores)", "h2"))
+        for g in grupos:
+            h.extend(_detalle_proveedor(g, umbral))
 
     # ── Verdes: tabla compacta ──
     verdes = [r for r in resultados if r.get("semaforo") == "VERDE"]
