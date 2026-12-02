@@ -5,6 +5,7 @@ Fundamento: art. 15-D CFF, art. 27 fr. V LISR, arts. 13, 14, 15 y 1004-C LFT, ar
 Reforma: Ley Federal del Trabajo / Reforma Outsourcing (DOF 23/04/2021)
 """
 
+import re
 from typing import Dict, List, Any, Optional
 
 # ── Claves UNSPSC que activan revisión REPSE ──────────────────────────────────
@@ -43,18 +44,53 @@ CLAVES_REPSE: Dict[str, str] = {
     "78111700": "Servicios de mensajería con personal dedicado",
 }
 
-# ── Palabras clave en descripción que sugieren servicio de personal ────────────
+# Familias del catálogo (prefijos de ClaveProdServ) que por sí solas son servicios
+# u obras especializadas: construcción y mantenimiento de instalaciones (segmento 72),
+# limpieza de edificios, personal temporal y guardias.
+PREFIJOS_REPSE: Dict[str, str] = {
+    "72": "Servicios de edificación, construcción de instalaciones y mantenimiento",
+    "7611": "Servicios de limpieza de edificios e instalaciones",
+    "801116": "Servicios de personal temporal",
+    "921215": "Servicios de guardias",
+}
+
+
+def es_clave_repse(clave: Optional[str]) -> bool:
+    """True si la ClaveProdServ corresponde a un servicio u obra especializada."""
+    clave = clave or ""
+    return clave in CLAVES_REPSE or any(clave.startswith(p) for p in PREFIJOS_REPSE)
+
+
+def _nombre_clave(clave: str) -> str:
+    if clave in CLAVES_REPSE:
+        return CLAVES_REPSE[clave]
+    return next(v for p, v in PREFIJOS_REPSE.items() if clave.startswith(p))
+
+
+# ── Frases en la descripción que indican un servicio con personal ──────────────
+# Solo frases que describen el servicio en sí. Palabras sueltas como "mantenimiento",
+# "reparación", "instalación" o "personal" daban falsos positivos ("mantenimiento
+# impresora", "computadora personal"); el mantenimiento de instalaciones ya lo cubre
+# la familia 72 del catálogo.
 KEYWORDS_REPSE = [
-    "limpieza", "aseo", "sanitización", "desinfección",
-    "seguridad", "guardias", "vigilancia", "custodios", "escoltas",
-    "personal", "trabajadores", "empleados", "operadores",
-    "mano de obra", "outsourcing", "subcontratacion", "subcontratación",
-    "nómina", "nomina", "administración de personal", "rh ",
-    "recursos humanos", "reclutamiento", "selección de personal",
-    "mantenimiento", "reparación", "instalación",
-    "construcción", "construccion", "obra", "edificación",
-    "transporte de personal", "traslado de personal",
+    r"limpieza", r"intendencia",
+    r"vigilancia", r"guardias?", r"seguridad privada", r"custodios?", r"escoltas?",
+    r"outsourcing", r"subcontrataci[oó]n",
+    r"personal temporal", r"(suministro|renta|arrendamiento|prestaci[oó]n) de personal",
+    r"mano de obra", r"administraci[oó]n de (personal|n[oó]mina)", r"maquila de n[oó]mina",
+    r"(transporte|traslado) de personal",
+    r"jardiner[ií]a",
+    r"construcci[oó]n", r"edificaci[oó]n", r"obra civil", r"obras? especializadas?",
 ]
+_PATRON_REPSE = re.compile(r"\b(" + "|".join(KEYWORDS_REPSE) + r")\b", re.I)
+
+# Productos que mencionan esas palabras pero no son un servicio
+_PATRON_PRODUCTO = re.compile(
+    r"\b(art[ií]culos?|productos?|materiale?s?|insumos?|equipos?|herramientas?|kits?|"
+    r"toallas?|paños?|cepillos?|botas?|cascos?|chalecos?|uniformes?)\s+(de|para)\s+(la\s+)?"
+    r"(limpieza|construcci[oó]n|seguridad|vigilancia|jardiner[ií]a)\b",
+    re.I,
+)
 
 # ── Consecuencias de incumplimiento ──────────────────────────────────────────────
 CONSECUENCIAS_REPSE = {
@@ -101,8 +137,8 @@ def _es_descripcion_repse(descripcion: str) -> bool:
     """Determina si una descripción sugiere un servicio de personal (REPSE)."""
     if not descripcion:
         return False
-    texto = descripcion.lower()
-    return any(kw in texto for kw in KEYWORDS_REPSE)
+    texto = _PATRON_PRODUCTO.sub(" ", descripcion)
+    return bool(_PATRON_REPSE.search(texto))
 
 
 def validar_repse(cfdi: Dict, contexto_repse: Optional[Dict] = None) -> Dict[str, Any]:
@@ -142,11 +178,11 @@ def validar_repse(cfdi: Dict, contexto_repse: Optional[Dict] = None) -> Dict[str
         descripcion = concepto.get("descripcion", "") or ""
 
         # Por ClaveProdServ
-        if clave in CLAVES_REPSE:
+        if es_clave_repse(clave):
             claves_detectadas.append({
                 "idx_concepto": idx,
                 "clave": clave,
-                "descripcion_clave": CLAVES_REPSE[clave],
+                "descripcion_clave": _nombre_clave(clave),
                 "importe": concepto.get("importe", 0.0),
             })
 

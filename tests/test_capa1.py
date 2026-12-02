@@ -61,7 +61,7 @@ class TestCapa1Formal(unittest.TestCase):
         """Un CFDI bien formado no debe generar errores críticos."""
         errores = validar_capa1(CFDI_BASE)
         codigos = [e["codigo_error_sat"] for e in errores]
-        # No debe tener errores de tipo ERROR (puede tener INFO o ALERTA de timbrado nocturno)
+        # No debe tener errores de tipo ERROR
         errores_criticos = [e for e in errores if e["severidad"] == "ERROR"]
         self.assertEqual(len(errores_criticos), 0,
                          f"CFDI válido generó errores: {[e['codigo_error_sat'] for e in errores_criticos]}")

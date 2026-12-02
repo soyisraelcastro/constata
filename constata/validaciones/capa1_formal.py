@@ -86,7 +86,6 @@ CODIGOS_ERROR: Dict[str, tuple] = {
     "XAXX_USO_INCORRECTO": ("Receptor", "Rfc", "RFC genérico XAXX010101000 solo es válido con UsoCFDI=S01.", "ALERTA"),
     "TIMBRADO_ANTICIPADO": ("TimbreFiscalDigital", "FechaTimbrado", "FechaTimbrado es anterior a la Fecha del comprobante.", "ERROR"),
     "TIMBRADO_TARDIO": ("TimbreFiscalDigital", "FechaTimbrado", "Diferencia entre FechaTimbrado y Fecha supera 72 horas.", "ALERTA"),
-    "TIMBRADO_NOCTURNO": ("TimbreFiscalDigital", "FechaTimbrado", "CFDI timbrado en horario nocturno (22:00–05:00). Señal de timbrado automatizado.", "ALERTA"),
 }
 
 # ── Patrones de validación ────────────────────────────────────────────────────
@@ -399,14 +398,8 @@ def validar_capa1(cfdi: Dict, lote: Optional[List[Dict]] = None) -> List[Dict]:
                     "TIMBRADO_TARDIO",
                     f"Diferencia={diff_horas:.1f}h (máximo 72h)"
                 ))
-
-            # Horario nocturno (22:00–05:00)
-            hora = fecha_timbrado_dt.hour
-            if hora >= 22 or hora < 5:
-                errores.append(_error(
-                    "TIMBRADO_NOCTURNO",
-                    f"Timbrado a las {fecha_timbrado_dt.strftime('%H:%M:%S')}"
-                ))
+            # El horario de timbrado no es un requisito formal: el timbrado nocturno
+            # es un indicador de la capa 3 (capa3_algoritmico, "timbrado_nocturno").
         except ValueError:
             pass  # Si las fechas no son parseables, CFDI40101 ya las habrá marcado
 

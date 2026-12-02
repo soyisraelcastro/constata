@@ -1,7 +1,7 @@
 """
 capa2_materialidad.py — Validaciones de lógica de negocio y materialidad
-Implementa los criterios de la Doctrina Ponce / Estándar Ponce.
-Fundamento doctrinal: Alejandro Ponce Rivera — Estándar de Materialidad Fiscal
+Implementa criterios del Estándar Ponce: la lógica de negocio que expone Alejandro Ponce Rivera
+en sus conferencias (no es el título de una publicación).
 """
 
 from typing import List, Dict, Any, Optional
@@ -120,7 +120,7 @@ def _es_descripcion_generica(texto: str) -> bool:
 
 def validar_materialidad(cfdi: Dict, cfdi_del_emisor: Optional[List[Dict]] = None) -> List[Dict]:
     """
-    Valida lógica de negocio y materialidad según la Doctrina Ponce.
+    Valida lógica de negocio y materialidad según la Estándar Ponce.
 
     Aplica el principio: "Para el SAT, la verdad no está en lo que dices que hiciste
     (Ingresos/Facturas emitidas), sino en lo que consumiste para poder hacerlo
@@ -241,7 +241,7 @@ def validar_materialidad(cfdi: Dict, cfdi_del_emisor: Optional[List[Dict]] = Non
                 f"{', '.join(divs_descritas)}. "
                 "Facturar productos/servicios de naturaleza muy diferente puede indicar "
                 "ausencia de especialización real. "
-                "Fundamento: Doctrina Ponce — Incongruencia de Gastos/Insumos.",
+                "Fundamento: Estándar Ponce — Incongruencia de Gastos/Insumos.",
                 "MEDIO" if len(divisiones_emisor) < 5 else "ALTO"
             ))
 
@@ -259,7 +259,7 @@ def validar_materialidad(cfdi: Dict, cfdi_del_emisor: Optional[List[Dict]] = Non
                     f"El emisor factura simultáneamente en División {div_a} "
                     f"({DIVISIONES_DESCRIPCION.get(div_a, '?')}) y División {div_b} "
                     f"({DIVISIONES_DESCRIPCION.get(div_b, '?')}). "
-                    "Esto corresponde al patrón documentado en la Doctrina Ponce: "
+                    "Esto corresponde al patrón documentado en la Estándar Ponce: "
                     "'Vender lo que no se compró' — caso emblemático pasta de soya vs. abarrotes.",
                     "ALTO"
                 ))

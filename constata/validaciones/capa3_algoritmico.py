@@ -150,9 +150,8 @@ def calcular_score(
         })
 
     # ── 4. Servicio personal sin nómina ─────────────────────────────────────
-    from constata.validaciones.capa4_repse import CLAVES_REPSE
-    claves_cfdi = {c.get("clave_prod_serv", "") for c in conceptos}
-    tiene_serv_personal = bool(claves_cfdi & set(CLAVES_REPSE.keys()))
+    from constata.validaciones.capa4_repse import es_clave_repse
+    tiene_serv_personal = any(es_clave_repse(c.get("clave_prod_serv")) for c in conceptos)
     if tiene_serv_personal and ctx.get("tiene_nomina") is False:
         puntos, desc, sev = TABLA_SCORING["sin_nomina_servicio_personal"]
         score += puntos
