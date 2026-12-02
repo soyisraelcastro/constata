@@ -37,3 +37,17 @@ def test_falla_del_estatus_se_reporta_sin_romper(cfdi):
     r = analizar_cfdi(c, [c], "rapido", estatus=ConsultaEstatus(error="sin red"))
     assert "SAT_NO_VERIFICADO" in [e["codigo_error_sat"] for e in r["errores_formales"]]
     assert r["requiere_revision_manual"] is False
+
+
+def test_genera_reporte_pdf(tmp_path, cfdi):
+    from constata.cli import analizar_cfdi
+    from constata.output.pdf_report import generar_pdf
+    from constata.scoring.semaforo import resumen_lote
+
+    lote = [cfdi(), cfdi(comprobante={"forma_pago": "01", "total": 9000.0},
+                     tfd={"uuid": "aaaa0000-0000-0000-0000-00000000000a"})]
+    resultados = [analizar_cfdi(c, lote, "completo") for c in lote]
+    ruta = generar_pdf(resultados, resumen_lote(resultados), str(tmp_path / "reporte.pdf"))
+    contenido = (tmp_path / "reporte.pdf").read_bytes()
+    assert ruta.endswith("reporte.pdf")
+    assert contenido.startswith(b"%PDF") and len(contenido) > 2000

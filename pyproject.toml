@@ -11,7 +11,7 @@ license = { text = "MIT" }
 requires-python = ">=3.10"
 authors = [{ name = "Israel Castro" }]
 keywords = ["cfdi", "sat", "mexico", "materialidad", "69-b", "efos", "repse"]
-dependencies = []
+dependencies = ["reportlab>=4"]
 
 [project.optional-dependencies]
 # Listas 69/69-B y estatus del CFDI en el SAT

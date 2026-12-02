@@ -51,6 +51,7 @@ También funciona `python -m constata`.
 | `--rfc-receptor` | Analiza solo los CFDI de ese receptor | Todos |
 | `--umbral-score` | Score a partir del cual se pide revisión manual | 50 |
 | `--output / -o` | Carpeta de salida | `./resultados` |
+| `--sin-pdf` | No generar el reporte en PDF | No |
 | `--sin-json` | No generar un JSON por CFDI | No |
 | `--sin-listas` | No cruzar contra las listas 69 y 69-B | No |
 | `--sin-estatus` | No consultar el estatus de cada CFDI | No |
@@ -121,7 +122,8 @@ Además del score, se pide revisión manual cuando el CFDI está cancelado o no 
 
 ```
 resultados/20260615_103000/
-├── reporte_ejecutivo.md    # Reporte para el contador
+├── reporte_ejecutivo.pdf   # Reporte para el contador o su cliente
+├── reporte_ejecutivo.md    # El mismo reporte en Markdown
 ├── resumen_lote.json       # Estadísticas del lote
 ├── alertas_criticas.csv    # Solo CFDIs rojo o negro, para Excel
 └── {uuid_corto}.json       # Detalle por CFDI

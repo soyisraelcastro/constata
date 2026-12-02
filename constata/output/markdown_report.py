@@ -7,6 +7,48 @@ from typing import List, Dict
 from constata.scoring.semaforo import emoji_semaforo
 
 
+FUNDAMENTOS = [
+    ("Anexo 20 RMF", "estándar técnico del CFDI 4.0"),
+    ("Arts. 29 y 29-A CFF", "requisitos y cancelación de los CFDI"),
+    ("Art. 69-B CFF", "operaciones inexistentes (EFOS y EDOS)"),
+    ("Art. 49-Bis CFF", "visita para verificar CFDI presuntamente falsos (art. 29-A fr. IX)"),
+    ("Art. 15-D CFF", "servicios especializados (REPSE)"),
+    ("Art. 27 fr. III y V LISR", "pago bancarizado y verificación del REPSE al pagar"),
+    ("Art. 15-A LSS y art. 14 LFT", "responsabilidad solidaria en servicios especializados"),
+    ("Estándar Ponce", "materialidad fiscal y lógica de negocio"),
+]
+
+
+def recomendaciones(resumen: Dict) -> List[tuple]:
+    """Recomendaciones prioritarias del lote como (nivel, texto); nivel CRITICO, ALERTA u OK."""
+    rec = []
+    if resumen["emisores_en_lista_69b"]:
+        rec.append(("CRITICO",
+                    "Revisar de inmediato las operaciones con emisores en la lista 69-B: "
+                    f"{', '.join(resumen['emisores_en_lista_69b'])}. "
+                    "Acreditar la materialidad o corregir dentro de los 30 días siguientes a la publicación "
+                    "(art. 69-B CFF)."))
+    if resumen.get("emisores_en_lista_69"):
+        rec.append(("ALERTA",
+                    f"Emisores en la lista del art. 69 CFF: {', '.join(resumen['emisores_en_lista_69'])}. "
+                    "Revisar su situación antes de seguir operando con ellos."))
+    if resumen["emisores_sin_repse"]:
+        rec.append(("CRITICO",
+                    f"Obtener el registro REPSE vigente de: {', '.join(resumen['emisores_sin_repse'])}. "
+                    "Sin registro, el gasto no es deducible (art. 15-D CFF)."))
+    if resumen.get("cfdi_repse_identificados"):
+        rec.append(("ALERTA",
+                    f"Verificar el REPSE de {resumen['cfdi_repse_identificados']} CFDI con posibles servicios "
+                    f"especializados (${resumen['monto_repse_en_riesgo']:,.2f})."))
+    if resumen["cfdi_ppd_sin_complemento_pago"] > 0:
+        rec.append(("ALERTA",
+                    f"Solicitar {resumen['cfdi_ppd_sin_complemento_pago']} complemento(s) de pago pendientes "
+                    f"(${resumen['monto_ppd_pendiente_liquidar']:,.2f} en PPD sin liquidar en el lote)."))
+    if not rec:
+        rec.append(("OK", "No se identificaron incidencias críticas. Mantener el monitoreo periódico de la lista 69-B."))
+    return rec
+
+
 def generar_reporte(resultados: List[Dict], resumen: Dict) -> str:
     """Genera el reporte ejecutivo completo en formato Markdown."""
     ahora = datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -78,36 +120,16 @@ def generar_reporte(resultados: List[Dict], resumen: Dict) -> str:
 
     # ── Recomendaciones ──
     lineas.append("## 📌 Recomendaciones Prioritarias\n")
-    rec = []
-    if resumen["emisores_en_lista_69b"]:
-        rec.append(f"1. ⛔ Revisar inmediatamente operaciones con emisores en Lista 69-B: "
-                   f"{', '.join(resumen['emisores_en_lista_69b'])}. "
-                   "Considerar autocorrección (Art. 69-B CFF).")
-    if resumen["emisores_sin_repse"]:
-        rec.append(f"2. ⛔ Obtener registro REPSE vigente de: "
-                   f"{', '.join(resumen['emisores_sin_repse'])}. "
-                   "Sin registro: gasto no deducible (Art. 15-D CFF).")
-    if resumen["cfdi_ppd_sin_complemento_pago"] > 0:
-        rec.append(f"3. ⚠️ Solicitar {resumen['cfdi_ppd_sin_complemento_pago']} complemento(s) "
-                   f"de pago pendientes (${resumen['monto_ppd_pendiente_liquidar']:,.2f} en PPDs abiertos).")
-    if not rec:
-        rec.append("✅ No se identificaron incidencias críticas. Mantener monitoreo periódico de Lista 69-B.")
-
-    for r in rec:
-        lineas.append(r)
+    icono = {"CRITICO": "⛔", "ALERTA": "⚠️", "OK": "✅"}
+    for i, (nivel, texto) in enumerate(recomendaciones(resumen), 1):
+        lineas.append(f"{i}. {icono[nivel]} {texto}")
     lineas.append("")
 
     # ── Fundamentos legales ──
     lineas.append("---")
     lineas.append("## 📚 Fundamentos Legales\n")
-    lineas.append("- **Anexo 20 RMF** — Estándar técnico CFDI 4.0")
-    lineas.append("- **Art. 29 y 29-A CFF** — Obligación de expedir CFDI")
-    lineas.append("- **Art. 69-B CFF** — Operaciones inexistentes (EFOS y EDOS)")
-    lineas.append("- **Art. 49-Bis CFF** — Visita para verificar CFDI presuntamente falsos (art. 29-A fr. IX)")
-    lineas.append("- **Art. 15-D CFF** — Servicios especializados (REPSE)")
-    lineas.append("- **Art. 27 fr. III y V LISR** — Pago bancarizado y verificación del REPSE al pagar")
-    lineas.append("- **Art. 15-A LSS y art. 14 LFT** — Responsabilidad solidaria en servicios especializados")
-    lineas.append("- **Doctrina Ponce** — Estándar de Materialidad Fiscal y Lógica de Negocio")
+    for norma, tema in FUNDAMENTOS:
+        lineas.append(f"- **{norma}**: {tema}")
     lineas.append("")
     lineas.append(f"*Reporte generado por Constata, {ahora}*")
 

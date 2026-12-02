@@ -39,65 +39,58 @@ def emoji_semaforo(semaforo: str) -> str:
     }.get(semaforo, "❓")
 
 
-def requiere_revision_manual(resultado: dict, umbral: int | None = None) -> bool:
+def motivos_revision(resultado: dict, umbral: int | None = None) -> list:
     """
-    Determina si un CFDI requiere revisión manual prioritaria.
+    Motivos por los que un CFDI requiere revisión manual (lista vacía si ninguno).
 
     Criterios de escalamiento:
     - Score >= umbral de revisión (default 50)
-    - Emisor en lista 69-B (sin importar monto)
-    - Emisor en lista 69
+    - CFDI cancelado o no encontrado en el SAT
+    - Emisor en lista 69-B o 69
     - Total > $500,000 con score > 30
     - Servicio especializado sin REPSE verificado
     - UUID duplicado en el lote
-    - CFDI cancelado o no encontrado en el SAT
     - Descripción genérica en monto > $200,000
-
-    Args:
-        resultado: Dict con los resultados del análisis del CFDI.
-
-    Returns:
-        True si requiere revisión manual inmediata.
     """
+    motivos = []
     score = resultado.get("score", 0)
     umbral = UMBRAL_REVISION_MANUAL if umbral is None else umbral
-
-    # Score alto
-    if score >= umbral:
-        return True
-
-    # CFDI cancelado o que el SAT no encuentra
     errores = resultado.get("errores_formales", [])
-    if any(e.get("codigo_error_sat") in ("SAT_CANCELADO", "SAT_NO_ENCONTRADO") for e in errores):
-        return True
+    codigos = {e.get("codigo_error_sat") for e in errores}
 
-    # Lista 69-B o 69
+    if score >= umbral:
+        motivos.append(f"Score de {score} (umbral {umbral})")
+    if "SAT_CANCELADO" in codigos:
+        motivos.append("Cancelado en el SAT")
+    if "SAT_NO_ENCONTRADO" in codigos:
+        motivos.append("El SAT no lo encuentra")
     if resultado.get("emisor_en_lista_69b"):
-        return True
+        motivos.append("Emisor en la lista 69-B")
     if resultado.get("emisor_en_lista_69"):
-        return True
+        motivos.append("Emisor en la lista 69")
 
-    # Monto alto con score moderado
     total = resultado.get("total", resultado.get("comprobante", {}).get("total", 0.0))
-    if total > MONTO_REVISION_MANUAL and score > 30:
-        return True
+    if total > MONTO_REVISION_MANUAL and 30 < score < umbral:
+        motivos.append(f"Monto mayor a ${MONTO_REVISION_MANUAL:,.0f} con score de {score}")
 
-    # Servicio especializado sin REPSE verificado
     repse = resultado.get("resultado_repse", {})
     if repse.get("es_servicio_especializado") and (repse.get("consecuencias") or {}).get("deduccion_isr") != "PERMITIDA":
-        return True
+        motivos.append("Servicio especializado sin REPSE verificado")
 
-    # UUID duplicado
-    if any(e.get("codigo_error_sat") == "UUID_DUPLICADO" for e in errores):
-        return True
+    if "UUID_DUPLICADO" in codigos:
+        motivos.append("UUID repetido en el lote")
 
-    # Descripción genérica en monto > $200,000
-    hallazgos = resultado.get("hallazgos_materialidad", [])
-    for h in hallazgos:
+    for h in resultado.get("hallazgos_materialidad", []):
         if "Descripción Genérica" in h.get("criterio", "") and h.get("riesgo") == "ALTO":
-            return True
+            motivos.append("Descripción genérica en monto alto")
+            break
 
-    return False
+    return motivos
+
+
+def requiere_revision_manual(resultado: dict, umbral: int | None = None) -> bool:
+    """True si el CFDI requiere revisión manual prioritaria (ver motivos_revision)."""
+    return bool(motivos_revision(resultado, umbral))
 
 
 def resumen_lote(resultados: list) -> dict:
