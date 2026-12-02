@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "constata"
+version = "0.2.0"
+description = "Revisa la materialidad de tus CFDIs: Anexo 20, estatus en el SAT, listas 69 y 69-B, REPSE y semáforo de riesgo."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Israel Castro" }]
+keywords = ["cfdi", "sat", "mexico", "materialidad", "69-b", "efos", "repse"]
+dependencies = []
+
+[project.optional-dependencies]
+# Listas 69/69-B y estatus del CFDI en el SAT
+sat = ["sat-descarga-masiva @ git+https://github.com/soyisraelcastro/sat-dm.git@010df1ef4582f74e55cbc36a70beed35c79254ee"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+constata = "constata.cli:main"
+
+[project.urls]
+Repository = "https://github.com/soyisraelcastro/constata"
+
+[tool.setuptools.packages.find]
+include = ["constata*"]
+
+[tool.setuptools.package-data]
+constata = ["data/catalogos/*.json", "data/catalogos/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

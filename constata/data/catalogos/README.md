@@ -1,4 +1,4 @@
-# Catálogos SAT — cfdi-validator
+# Catálogos SAT (Constata)
 
 Estos archivos JSON contienen los catálogos del SAT para validación de CFDIs 4.0.
 

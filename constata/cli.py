@@ -1,8 +1,7 @@
 """
-main.py — Orquestador principal del validador de CFDIs
-Uso: python main.py --directorio ./mis_xmls --modo completo
+cli.py — Orquestador de Constata
+Uso: constata --directorio ./mis_xmls --modo completo
 
-Proyecto: cfdi-validator
 Fundamento: Anexo 20 RMF, Art. 69-B CFF, Art. 15-D CFF, Doctrina Ponce
 """
 
@@ -13,21 +12,36 @@ import json
 from datetime import datetime
 
 # Añadir directorio raíz al path
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ingestion.xml_parser import parsear_lote
-from validaciones.capa1_formal import validar_capa1
-from validaciones.capa2_materialidad import validar_materialidad
-from validaciones.capa3_algoritmico import calcular_score
-from validaciones.capa4_repse import validar_repse
-from scoring.semaforo import clasificar_semaforo, requiere_revision_manual, resumen_lote
-from output.json_export import exportar_resultado_cfdi, exportar_resumen
-from output.csv_export import exportar_alertas_csv
-from output.markdown_report import generar_reporte
+from constata.ingestion.xml_parser import parsear_lote
+from constata.validaciones.capa1_formal import validar_capa1, validar_estatus_sat
+from constata.validaciones.capa2_materialidad import validar_materialidad
+from constata.validaciones.capa3_algoritmico import calcular_score
+from constata.validaciones.capa4_repse import validar_repse
+from constata.scoring.semaforo import clasificar_semaforo, requiere_revision_manual, resumen_lote
+from constata.output.json_export import exportar_resultado_cfdi, exportar_resumen
+from constata.output.csv_export import exportar_alertas_csv
+from constata.output.markdown_report import generar_reporte
+from constata import fuentes_sat
+from constata import __version__
 
 
-def analizar_cfdi(cfdi: dict, lote: list, modo: str) -> dict:
-    """Ejecuta todas las capas de análisis sobre un CFDI parseado."""
+def analizar_cfdi(
+    cfdi: dict,
+    lote: list,
+    modo: str,
+    listas: "fuentes_sat.ConsultaListas | None" = None,
+    estatus: "fuentes_sat.ConsultaEstatus | None" = None,
+    umbral_revision: int | None = None,
+) -> dict:
+    """
+    Ejecuta todas las capas de análisis sobre un CFDI parseado.
+
+    Args:
+        listas: Resultado de `fuentes_sat.consultar_listas` para el lote (o None).
+        estatus: Resultado de `fuentes_sat.consultar_estatus` para el lote (o None).
+        umbral_revision: Score a partir del cual se pide revisión manual.
+    """
     comp = cfdi.get("comprobante", {})
     emisor = cfdi.get("emisor", {})
     receptor = cfdi.get("receptor", {})
@@ -36,6 +50,18 @@ def analizar_cfdi(cfdi: dict, lote: list, modo: str) -> dict:
 
     # ── Capa 1: Validación formal ─────────────────────────────────────────
     errores_formales = validar_capa1(cfdi, lote)
+    estatus_sat = None
+    if estatus is not None:
+        uuid = (tfd.get("uuid") or "").upper()
+        if estatus.verificado:
+            estatus_sat = estatus.por_uuid.get(uuid)
+        else:
+            estatus_sat = {"estado": "Error", "error": estatus.error}
+        errores_formales += validar_estatus_sat(estatus_sat)
+
+    datos_listas = None
+    if listas is not None and listas.verificado:
+        datos_listas = listas.por_rfc.get(rfc_emisor)
 
     hallazgos_materialidad = []
     resultado_repse = {}
@@ -47,13 +73,16 @@ def analizar_cfdi(cfdi: dict, lote: list, modo: str) -> dict:
         hallazgos_materialidad = validar_materialidad(cfdi, cfdi_mismo_emisor)
 
         # ── Capa 3: Scoring algorítmico ───────────────────────────────────
-        # Contexto del emisor — en producción se llenaría con datos externos
-        # (Lista 69-B, antigüedad RFC, % cancelaciones, etc.)
+        # Datos del emisor que salen de fuentes públicas. Lo que no se pudo
+        # consultar queda en None ("no verificado"), nunca en False.
         contexto_emisor = {
-            # Estos valores vendrían de una base de datos externa
-            "en_lista_69b": False,    # Verificar en: sat.gob.mx/lista69b
-            "en_lista_69": False,     # Verificar en: sat.gob.mx/lista69
-            "tiene_nomina": None,     # None = no verificado
+            "en_lista_69b": datos_listas["en_lista_69b"] if datos_listas else None,
+            "situacion_69b": datos_listas["situacion_69b"] if datos_listas else None,
+            "en_lista_69": datos_listas["en_lista_69"] if datos_listas else None,
+            "supuestos_69": datos_listas["supuestos_69"] if datos_listas else [],
+            # Siendo receptor no se ven la nómina ni las cancelaciones del
+            # proveedor, ni su antigüedad en el RFC.
+            "tiene_nomina": None,
             "porcentaje_cancelaciones": None,
             "antiguedad_meses": None,
         }
@@ -87,15 +116,17 @@ def analizar_cfdi(cfdi: dict, lote: list, modo: str) -> dict:
         "score": score_info.get("score", 0),
         "semaforo": score_info.get("semaforo", "VERDE"),
         "factores_score": score_info.get("factores_detectados", []),
-        "emisor_en_lista_69b": False,
-        "emisor_en_lista_69": False,
+        "emisor_en_lista_69b": bool(datos_listas and datos_listas["en_lista_69b"]),
+        "emisor_en_lista_69": bool(datos_listas and datos_listas["en_lista_69"]),
+        "listas_sat": datos_listas if datos_listas else "no verificado",
+        "estatus_sat": (estatus_sat or {}).get("estado", "no verificado"),
         "es_servicio_especializado_repse": resultado_repse.get("es_servicio_especializado", False),
         "resultado_repse": resultado_repse,
-        "requiere_revision_manual": score_info.get("requiere_revision_manual", False),
         "archivo": cfdi.get("_meta", {}).get("nombre_archivo", ""),
         "fundamento_legal": _fundamentos_aplicables(errores_formales, resultado_repse),
     }
-
+    # Con el resultado completo (errores, REPSE, listas) se decide la revisión manual.
+    resultado["requiere_revision_manual"] = requiere_revision_manual(resultado, umbral_revision)
     return resultado
 
 
@@ -105,6 +136,8 @@ def _fundamentos_aplicables(errores: list, repse: dict) -> list:
     if errores:
         fundamentos.add("Anexo 20 RMF 2025 — Estándar técnico CFDI 4.0")
         fundamentos.add("Art. 29 y 29-A CFF — Requisitos de los CFDI")
+    if any(e.get("codigo_error_sat") in ("SAT_CANCELADO", "SAT_NO_ENCONTRADO") for e in errores):
+        fundamentos.add("Art. 29 CFF y LISR art. 27 fr. III — CFDI vigente como requisito de deducción")
     if repse.get("es_servicio_especializado"):
         fundamentos.update(repse.get("marco_legal", []))
     return sorted(fundamentos)
@@ -112,13 +145,13 @@ def _fundamentos_aplicables(errores: list, repse: dict) -> list:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Validador de CFDIs tipo Ingreso — cfdi-validator v1.0",
+        description=f"Constata {__version__}: revisa la materialidad de tus CFDIs",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Ejemplos:
-  python main.py --directorio ./mis_xmls
-  python main.py -d ./xmls --modo rapido --output ./resultados
-  python main.py -d ./xmls --rfc-receptor LOMA850315XY2 --umbral-score 40
+  constata --directorio ./mis_xmls
+  constata -d ./xmls --modo rapido --output ./resultados
+  constata -d ./xmls --rfc-receptor LOMA850315XY2 --umbral-score 40
 
 Capas de validación (modo completo):
   Capa 1: Validación formal Anexo 20 (códigos error SAT CFDI40101–CFDI140228)
@@ -139,6 +172,10 @@ Capas de validación (modo completo):
                         help="Directorio de salida (default: ./resultados)")
     parser.add_argument("--sin-json", action="store_true",
                         help="No generar archivos JSON individuales por CFDI")
+    parser.add_argument("--sin-listas", action="store_true",
+                        help="No cruzar emisores contra las listas 69 y 69-B del SAT")
+    parser.add_argument("--sin-estatus", action="store_true",
+                        help="No consultar el estatus (vigente/cancelado) de cada CFDI en el SAT")
 
     args = parser.parse_args()
 
@@ -147,7 +184,7 @@ Capas de validación (modo completo):
     dir_salida = os.path.join(args.output, timestamp)
     os.makedirs(dir_salida, exist_ok=True)
 
-    print(f"\n🔍 cfdi-validator — Iniciando análisis")
+    print(f"\n🔍 Constata {__version__} — Iniciando análisis")
     print(f"   Directorio: {args.directorio}")
     print(f"   Modo: {args.modo}")
     print(f"   Salida: {dir_salida}\n")
@@ -174,8 +211,26 @@ Capas de validación (modo completo):
     resultados = []
     print(f"⚙️  Analizando {len(lote_valido)} CFDIs ({args.modo})...")
 
+    listas = None
+    if args.modo == "completo" and not args.sin_listas:
+        print("🗂️  Cruzando emisores contra las listas 69 y 69-B del SAT...")
+        rfcs = {(c.get("emisor", {}).get("rfc") or "").upper() for c in lote_valido}
+        listas = fuentes_sat.consultar_listas(sorted(r for r in rfcs if r))
+        if listas.verificado:
+            print(f"   ✅ Listas al {listas.fecha_69b or 'sin fecha'}")
+        else:
+            print(f"   ⚠️  {listas.error}. Las listas quedan como no verificadas.")
+
+    estatus = None
+    if not args.sin_estatus:
+        print("🔎 Consultando el estatus de cada CFDI en el SAT...")
+        estatus = fuentes_sat.consultar_estatus(lote_valido)
+        if not estatus.verificado:
+            print(f"   ⚠️  {estatus.error}. El estatus queda como no verificado.")
+    print()
+
     for i, cfdi in enumerate(lote_valido, 1):
-        resultado = analizar_cfdi(cfdi, lote_valido, args.modo)
+        resultado = analizar_cfdi(cfdi, lote_valido, args.modo, listas, estatus, args.umbral_score)
         resultados.append(resultado)
 
         # Indicador de progreso

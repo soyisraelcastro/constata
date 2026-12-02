@@ -76,6 +76,9 @@ CODIGOS_ERROR: Dict[str, tuple] = {
     "CFDI40999": ("General", "General", "Error no clasificado.", "ERROR"),
     # ── Códigos internos del validador (no son del SAT, pero siguen mismo formato) ──
     "UUID_DUPLICADO": ("TimbreFiscalDigital", "UUID", "UUID duplicado en el lote — posible doble envío.", "ERROR"),
+    "SAT_CANCELADO": ("Estatus SAT", "Estado", "El SAT reporta el CFDI como Cancelado: no ampara la deducción ni el acreditamiento.", "CRITICO"),
+    "SAT_NO_ENCONTRADO": ("Estatus SAT", "Estado", "El SAT no encuentra el CFDI con ese UUID, RFC y total. Verifica que no esté alterado.", "ERROR"),
+    "SAT_NO_VERIFICADO": ("Estatus SAT", "Estado", "No se pudo consultar el estatus en el SAT.", "ALERTA"),
     "UUID_FORMATO_INVALIDO": ("TimbreFiscalDigital", "UUID", "UUID no cumple con el formato GUID estándar.", "ERROR"),
     "RFC_FORMATO_INVALIDO_EMISOR": ("Emisor", "Rfc", "RFC del emisor no cumple con el formato para PF (13 chars) o PM (12 chars).", "ALERTA"),
     "RFC_FORMATO_INVALIDO_RECEPTOR": ("Receptor", "Rfc", "RFC del receptor no cumple con el formato para PF (13 chars) o PM (12 chars).", "ALERTA"),
@@ -379,12 +382,36 @@ def validar_capa1(cfdi: Dict, lote: Optional[List[Dict]] = None) -> List[Dict]:
 
     # ── 15. Detección de UUID duplicados en el lote ────────────────────────────
     if lote and uuid:
-        uuids_en_lote = [
-            c.get("tfd", {}).get("uuid", "")
-            for c in lote
-            if c.get("tfd", {}).get("uuid") != uuid
-        ]
-        if uuid in uuids_en_lote:
+        apariciones = sum(
+            1 for c in lote
+            if (c.get("tfd", {}).get("uuid") or "").upper() == uuid.upper()
+        )
+        if apariciones > 1:
             errores.append(_error("UUID_DUPLICADO", f"UUID={uuid} aparece más de una vez en el lote"))
 
     return errores
+
+
+def validar_estatus_sat(estatus: Optional[Dict[str, Any]]) -> List[Dict]:
+    """
+    Convierte el estatus del CFDI ante el SAT en hallazgos formales.
+
+    Args:
+        estatus: Dict de `fuentes_sat.consultar_estatus` para este UUID
+            (estado: Vigente | Cancelado | No Encontrado | Error), o None si no
+            se consultó.
+
+    Returns:
+        Lista de errores (vacía si está Vigente o no se consultó).
+    """
+    if not estatus:
+        return []
+    estado = (estatus.get("estado") or "").strip()
+    if estado == "Vigente":
+        return []
+    if estado == "Cancelado":
+        detalle = estatus.get("estatus_cancelacion") or ""
+        return [_error("SAT_CANCELADO", detalle)]
+    if estado == "No Encontrado":
+        return [_error("SAT_NO_ENCONTRADO")]
+    return [_error("SAT_NO_VERIFICADO", estatus.get("error") or estado)]

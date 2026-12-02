@@ -6,17 +6,17 @@ Fuente: Criterios de fiscalización algorítmica del SAT, Scoring de Riesgo por 
 
 from datetime import datetime
 from typing import List, Dict, Any, Optional
-from config import (
+from constata.config import (
     UMBRAL_VERDE, UMBRAL_AMARILLO, UMBRAL_ROJO,
     HORA_NOCTURNA_INICIO, HORA_NOCTURNA_FIN,
-    CONCENTRACION_LOTE_PCT
+    CONCENTRACION_LOTE_PCT, MONTO_EFECTIVO_ALERTA
 )
 
 # ── Tabla de Scoring ────────────────────────────────────────────────────────────
 # Cada factor → (puntos, descripción, severidad)
 TABLA_SCORING: Dict[str, tuple] = {
-    "lista_69b":                     (100, "RFC en Lista 69-B definitiva (EFOS confirmado)", "CRÍTICO"),
-    "lista_69":                      (50,  "RFC en Lista 69 (no localizado por el SAT)", "ALTO"),
+    "lista_69b":                     (100, "Emisor en la lista del Art. 69-B CFF (operaciones inexistentes)", "CRÍTICO"),
+    "lista_69":                      (50,  "Emisor en la lista del Art. 69 CFF", "ALTO"),
     "rfc_invalido":                  (80,  "RFC con formato inválido o inexistente", "CRÍTICO"),
     "sin_nomina_servicio_personal":  (40,  "Servicio intensivo en personal sin nómina timbrada del emisor", "ALTO"),
     "rfc_nuevo":                     (20,  "RFC con antigüedad menor a 6 meses", "MEDIO"),
@@ -26,7 +26,7 @@ TABLA_SCORING: Dict[str, tuple] = {
     "conceptos_incompatibles":       (30,  "Conceptos de naturaleza incompatible en el mismo emisor", "ALTO"),
     "descripcion_generica_alto_monto":(20, "Descripción genérica en operación > $100,000", "MEDIO"),
     "xaxx_monto_alto":               (10,  "RFC genérico XAXX en operación de monto alto", "BAJO"),
-    "efectivo_mayor_50k":            (20,  "Pago en efectivo en operación > $50,000", "MEDIO"),
+    "efectivo_no_bancarizado":       (20,  "Pago en efectivo mayor a $2,000 (LISR art. 27 fr. III)", "MEDIO"),
     "timbrado_nocturno":             (15,  "CFDI timbrado en horario nocturno (22:00–05:00)", "MEDIO"),
     "timbrado_festivo":              (10,  "CFDI timbrado en domingo o día festivo", "BAJO"),
     "concentracion_lote":            (15,  "Emisor representa > 70% del importe total del lote", "BAJO"),
@@ -67,6 +67,17 @@ def _es_dia_festivo_o_domingo(fecha_str: str) -> bool:
         return False
     except (ValueError, TypeError):
         return False
+
+
+def _uuids_con_complemento(lote: List[Dict]) -> set:
+    """UUIDs que algún CFDI de pago del lote liquida (DoctoRelacionado/IdDocumento)."""
+    pagados = set()
+    for c in lote:
+        for pago in c.get("pagos", []):
+            for doc in pago.get("documentos", []):
+                if doc.get("id_documento"):
+                    pagados.add(doc["id_documento"].upper())
+    return pagados
 
 
 def calcular_score(
@@ -113,7 +124,7 @@ def calcular_score(
             "factor": "lista_69b",
             "puntos": puntos,
             "severidad": sev,
-            "descripcion": desc
+            "descripcion": f"{desc}, situación: {ctx.get('situacion_69b') or 'sin dato'}"
         })
 
     # ── 2. Lista 69 (no localizado) ─────────────────────────────────────────
@@ -124,7 +135,7 @@ def calcular_score(
             "factor": "lista_69",
             "puntos": puntos,
             "severidad": sev,
-            "descripcion": desc
+            "descripcion": f"{desc}: {', '.join(ctx.get('supuestos_69') or []) or 'supuesto sin dato'}"
         })
 
     # ── 3. RFC inválido ──────────────────────────────────────────────────────
@@ -139,7 +150,7 @@ def calcular_score(
         })
 
     # ── 4. Servicio personal sin nómina ─────────────────────────────────────
-    from validaciones.capa4_repse import CLAVES_REPSE
+    from constata.validaciones.capa4_repse import CLAVES_REPSE
     claves_cfdi = {c.get("clave_prod_serv", "") for c in conceptos}
     tiene_serv_personal = bool(claves_cfdi & set(CLAVES_REPSE.keys()))
     if tiene_serv_personal and ctx.get("tiene_nomina") is False:
@@ -175,19 +186,22 @@ def calcular_score(
             "descripcion": f"{desc} ({cancelaciones:.1f}%)"
         })
 
-    # ── 7. PPD sin complemento de pago ──────────────────────────────────────
+    # ── 7. PPD sin complemento de pago en el lote ───────────────────────────
     if metodo_pago == "PPD":
-        puntos, desc, sev = TABLA_SCORING["ppd_sin_complemento"]
-        score += puntos
-        factores_detectados.append({
-            "factor": "ppd_sin_complemento",
-            "puntos": puntos,
-            "severidad": sev,
-            "descripcion": desc
-        })
+        uuid = (tfd.get("uuid") or "").upper()
+        pagados = _uuids_con_complemento(lote or [])
+        if uuid not in pagados:
+            puntos, desc, sev = TABLA_SCORING["ppd_sin_complemento"]
+            score += puntos
+            factores_detectados.append({
+                "factor": "ppd_sin_complemento",
+                "puntos": puntos,
+                "severidad": sev,
+                "descripcion": f"{desc} (no hay un CFDI de pago en el lote que lo liquide)"
+            })
 
     # ── 8. Descripción genérica en monto alto ────────────────────────────────
-    from validaciones.capa2_materialidad import _es_descripcion_generica, MONTO_DESCRIPCION_GENERICA
+    from constata.validaciones.capa2_materialidad import _es_descripcion_generica, MONTO_DESCRIPCION_GENERICA
     for concepto in conceptos:
         desc_c = concepto.get("descripcion", "") or ""
         imp_c = concepto.get("importe", 0.0)
@@ -213,12 +227,12 @@ def calcular_score(
             "descripcion": f"{desc} (Total=${total:,.0f})"
         })
 
-    # ── 10. Efectivo en monto > $50,000 ─────────────────────────────────────
-    if forma_pago == "01" and total > 50_000:
-        puntos, desc, sev = TABLA_SCORING["efectivo_mayor_50k"]
+    # ── 10. Efectivo no bancarizado (LISR art. 27 fr. III) ──────────────────
+    if forma_pago == "01" and total > MONTO_EFECTIVO_ALERTA:
+        puntos, desc, sev = TABLA_SCORING["efectivo_no_bancarizado"]
         score += puntos
         factores_detectados.append({
-            "factor": "efectivo_mayor_50k",
+            "factor": "efectivo_no_bancarizado",
             "puntos": puntos,
             "severidad": sev,
             "descripcion": f"{desc} (Total=${total:,.0f})"
@@ -263,7 +277,8 @@ def calcular_score(
                 if (c.get("emisor", {}).get("rfc") or "").upper() == rfc_emisor
             )
             pct_concentracion = monto_emisor / monto_total_lote
-            if pct_concentracion > CONCENTRACION_LOTE_PCT:
+            emisores_lote = {(c.get("emisor", {}).get("rfc") or "").upper() for c in lote}
+            if pct_concentracion > CONCENTRACION_LOTE_PCT and len(emisores_lote) > 1:
                 puntos, desc, sev = TABLA_SCORING["concentracion_lote"]
                 score += puntos
                 factores_detectados.append({
@@ -295,7 +310,10 @@ def calcular_score(
             for c in lote
             if (c.get("emisor", {}).get("rfc") or "").upper() == rfc_emisor
         }
-        if len(receptores_de_emisor) == 1:
+        receptores_lote = {(c.get("receptor", {}).get("rfc") or "").upper() for c in lote}
+        # Con un solo receptor en el lote (lo normal al revisar las compras de un
+        # cliente) todos los emisores tendrían "único receptor": no aporta nada.
+        if len(receptores_de_emisor) == 1 and len(receptores_lote) > 1:
             puntos, desc, sev = TABLA_SCORING["emisor_dependencia"]
             score += puntos
             factores_detectados.append({
@@ -306,7 +324,7 @@ def calcular_score(
             })
 
     # ── Clasificar semáforo ──────────────────────────────────────────────────
-    from scoring.semaforo import clasificar_semaforo, requiere_revision_manual
+    from constata.scoring.semaforo import clasificar_semaforo, requiere_revision_manual
     semaforo = clasificar_semaforo(score)
 
     resultado = {

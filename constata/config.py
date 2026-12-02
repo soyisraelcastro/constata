@@ -1,6 +1,6 @@
 """
 config.py — Configuración global del validador CFDI
-Proyecto: cfdi-validator
+Proyecto: Constata
 """
 
 import os
@@ -13,7 +13,8 @@ CODIGOS_ERROR_DIR = os.path.join(DATA_DIR, "codigos_error")
 
 # ── Umbrales de validación ─────────────────────────────────────────────────
 TOLERANCIA_IMPORTE = 0.01          # Diferencia máxima permitida en cálculos monetarios
-MONTO_EFECTIVO_ALERTA = 50_000.0   # Art. 27 CFF — efectivo > este monto = alerta
+MONTO_EFECTIVO_ALERTA = 2_000.0    # LISR art. 27 fr. III: pagos > $2,000 deben ser bancarizados
+PREFIJO_COMBUSTIBLES = "151015"     # ClaveProdServ de combustibles: bancarizados sin importar el monto
 HORAS_TIMBRADO_MAX = 72            # Diferencia máxima Fecha → FechaTimbrado
 DESCRIPCION_MIN_CHARS = 10         # Mínimo de caracteres significativos en descripción
 MONTO_DESCRIPCION_GENERICA = 100_000.0  # Alerta si descripción genérica + monto > este valor
