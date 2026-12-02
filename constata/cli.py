@@ -2,7 +2,7 @@
 cli.py — Orquestador de Constata
 Uso: constata --directorio ./mis_xmls --modo completo
 
-Fundamento: Anexo 20 RMF, Art. 69-B CFF, Art. 15-D CFF, Doctrina Ponce
+Fundamento: Anexo 20 RMF, Art. 69-B CFF, Art. 15-D CFF, Estándar Ponce
 """
 
 import argparse
@@ -69,7 +69,7 @@ def analizar_cfdi(
     score_info = {"score": 0, "semaforo": "VERDE", "factores_detectados": [], "requiere_revision_manual": False}
 
     if modo == "completo":
-        # ── Capa 2: Materialidad / Doctrina Ponce ─────────────────────────
+        # ── Capa 2: Materialidad / Estándar Ponce ─────────────────────────
         cfdi_mismo_emisor = [c for c in lote if (c.get("emisor", {}).get("rfc") or "").upper() == rfc_emisor]
         hallazgos_materialidad = validar_materialidad(cfdi, cfdi_mismo_emisor)
 
@@ -156,7 +156,7 @@ Ejemplos:
 
 Capas de validación (modo completo):
   Capa 1: Validación formal Anexo 20 (códigos error SAT CFDI40101–CFDI140228)
-  Capa 2: Lógica de negocio y materialidad (Doctrina Ponce)
+  Capa 2: Lógica de negocio y materialidad (Estándar Ponce)
   Capa 3: Scoring algorítmico y detección de patrones de red
   Capa 4: Servicios especializados REPSE (Art. 15-D CFF)
         """

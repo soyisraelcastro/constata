@@ -77,7 +77,7 @@ La primera consulta de listas baja unos 45 MB del SAT y los guarda en `~/.sat-de
 
 ### Capa 2. Lógica de negocio y materialidad
 
-Parte del Estándar Ponce: “la verdad no está en lo que dices que hiciste, sino en lo que consumiste para poder hacerlo”.
+Parte de la lógica de negocio que expone Alejandro Ponce Rivera: para vender un bien o prestar un servicio, el negocio tuvo que comprar y gastar en algo congruente con eso. Si ese consumo no aparece, la operación no se sostiene.
 
 - Descripciones genéricas o insuficientes (“Servicios”, “Honorarios varios”), con más peso en montos altos.
 - Pago en efectivo mayor a $2,000, o de combustible por cualquier monto: no cumple con el pago bancarizado del art. 27, fracción III, de la LISR.
@@ -162,7 +162,7 @@ Los tests no usan la red: las consultas al SAT se simulan.
 - LISR: art. 27, fracciones III (pago bancarizado mayor a $2,000 y combustibles) y V (verificación del REPSE al pagar).
 - LFT: arts. 13, 14 y 15 (subcontratación, contrato escrito, registro y responsabilidad solidaria) y 1004-C (multas).
 - LSS: art. 15-A (información cuatrimestral y responsabilidad solidaria).
-- Estándar Ponce: Alejandro Ponce Rivera, “Estándar de Materialidad Fiscal”.
+- Estándar Ponce: criterios que expone Alejandro Ponce Rivera en sus conferencias y videos sobre operaciones inexistentes y materialidad (activos, personal, infraestructura y capacidad material; congruencia entre lo que se compra y lo que se factura). “Estándar Ponce” es el nombre con que Constata agrupa esos criterios, no el título de una publicación.
 
 Los artículos se verificaron contra el texto vigente en 2026 con [leyes-mx](https://github.com/soyisraelcastro/leyes-mx), que toma las leyes de la Cámara de Diputados. Últimas reformas en el DOF: CFF 09-04-2026, LISR 01-04-2024, LFT 14-05-2026 y LSS 15-01-2026. El Anexo 20 y la Matriz de errores no están en esa base: vienen directamente del SAT.
 
