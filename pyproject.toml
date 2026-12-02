@@ -7,6 +7,7 @@ name = "constata"
 version = "0.2.0"
 description = "Revisa la materialidad de tus CFDIs: Anexo 20, estatus en el SAT, listas 69 y 69-B, REPSE y semáforo de riesgo."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 authors = [{ name = "Israel Castro" }]
 keywords = ["cfdi", "sat", "mexico", "materialidad", "69-b", "efos", "repse"]

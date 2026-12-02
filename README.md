@@ -162,3 +162,9 @@ Los tests no usan la red: las consultas al SAT se simulan.
 - Estándar Ponce: Alejandro Ponce Rivera, “Estándar de Materialidad Fiscal”.
 
 Los listados y el estatus vienen de los servicios públicos del SAT a través de [sat-dm](https://github.com/soyisraelcastro/sat-dm).
+
+---
+
+## Licencia
+
+[MIT](LICENSE).
