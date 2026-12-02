@@ -22,6 +22,7 @@ from constata.scoring.semaforo import clasificar_semaforo, requiere_revision_man
 from constata.output.json_export import exportar_resultado_cfdi, exportar_resumen
 from constata.output.csv_export import exportar_alertas_csv
 from constata.output.markdown_report import generar_reporte
+from constata.output.pdf_report import generar_pdf
 from constata import fuentes_sat
 from constata import __version__
 
@@ -170,6 +171,8 @@ Capas de validación (modo completo):
                         help="Score mínimo para marcar revisión manual (default: 50)")
     parser.add_argument("--output", "-o", default="./resultados",
                         help="Directorio de salida (default: ./resultados)")
+    parser.add_argument("--sin-pdf", action="store_true",
+                        help="No generar el reporte ejecutivo en PDF")
     parser.add_argument("--sin-json", action="store_true",
                         help="No generar archivos JSON individuales por CFDI")
     parser.add_argument("--sin-listas", action="store_true",
@@ -252,6 +255,10 @@ Capas de validación (modo completo):
     ruta_md = os.path.join(dir_salida, "reporte_ejecutivo.md")
     with open(ruta_md, "w", encoding="utf-8") as f:
         f.write(reporte_md)
+    ruta_pdf = None
+    if not args.sin_pdf:
+        ruta_pdf = generar_pdf(resultados, resumen, os.path.join(dir_salida, "reporte_ejecutivo.pdf"),
+                               listas=listas, estatus=estatus, umbral=args.umbral_score)
 
     # ── Mostrar resumen en consola ────────────────────────────────────────
     print(f"\n{'='*60}")
@@ -275,6 +282,8 @@ Capas de validación (modo completo):
     print(f"   Monto potencialmente no deducible: ${resumen['monto_potencialmente_no_deducible']:,.2f}")
 
     print(f"\n📁 ARCHIVOS GENERADOS:")
+    if ruta_pdf:
+        print(f"   {ruta_pdf}")
     print(f"   {ruta_md}")
     print(f"   {ruta_csv}")
     print(f"   {ruta_resumen}")

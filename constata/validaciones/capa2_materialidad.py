@@ -141,6 +141,13 @@ def validar_materialidad(cfdi: Dict, cfdi_del_emisor: Optional[List[Dict]] = Non
     conceptos = cfdi.get("conceptos", [])
     total = comp.get("total", 0.0)
     forma_pago = comp.get("forma_pago", "")
+    metodo_pago = comp.get("metodo_pago", "")
+
+    # Solo ingresos y egresos amparan una operación. Los CFDI de pago (P) llevan por
+    # norma la descripción "Pago" y no tienen forma de pago en el comprobante;
+    # nómina (N) y traslado (T) tampoco son compras.
+    if comp.get("tipo_de_comprobante") not in {"I", "E"}:
+        return hallazgos
 
     # ── 1. Análisis semántico de descripciones ──────────────────────────────
     for idx, concepto in enumerate(conceptos):
@@ -204,12 +211,13 @@ def validar_materialidad(cfdi: Dict, cfdi_del_emisor: Optional[List[Dict]] = Non
                 "ALTO"
             ))
 
-    if forma_pago == "99":
+    # PPD con FormaPago 99 es la forma correcta de emitir a crédito; la falta de
+    # complemento de pago la revisa la capa 3. Solo es incongruente 99 con PUE.
+    if forma_pago == "99" and metodo_pago != "PPD":
         hallazgos.append(_hallazgo(
             "Forma de Pago No Definida",
-            f"FormaPago='99 - Por definir'. La operación no tiene una forma de pago liquidada. "
-            "Si MetodoPago=PPD, verificar que exista un CFDI de tipo Pago (complemento de pago) "
-            "que liquide este comprobante.",
+            f"FormaPago='99 - Por definir' con MetodoPago='{metodo_pago or 'N/D'}'. "
+            "Un pago en una sola exhibición (PUE) debe señalar la forma en que se pagó.",
             "MEDIO"
         ))
 

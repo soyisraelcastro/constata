@@ -27,6 +27,13 @@ def _float(valor: Optional[str], default: float = 0.0) -> float:
         return default
 
 
+def _decimales(valor: Optional[str]) -> int:
+    """Número de decimales con que viene escrito un valor en el XML ("12.340" -> 3)."""
+    if not valor or "." not in valor:
+        return 0
+    return len(valor.split(".", 1)[1])
+
+
 def parsear_concepto(elem: ET.Element) -> Dict[str, Any]:
     """Parsea un nodo <cfdi:Concepto> y retorna dict estructurado."""
     traslados = []
@@ -39,6 +46,8 @@ def parsear_concepto(elem: ET.Element) -> Dict[str, Any]:
             for t in trasladosNode.findall(_tag(CFDI_NS, "Traslado")):
                 traslados.append({
                     "base": _float(t.get("Base")),
+                    "dec_base": _decimales(t.get("Base")),
+                    "dec_importe": _decimales(t.get("Importe")),
                     "impuesto": t.get("Impuesto"),
                     "tipo_factor": t.get("TipoFactor"),
                     "tasa_o_cuota": _float(t.get("TasaOCuota")),
@@ -63,6 +72,9 @@ def parsear_concepto(elem: ET.Element) -> Dict[str, Any]:
         "cantidad": _float(elem.get("Cantidad")),
         "valor_unitario": _float(elem.get("ValorUnitario")),
         "importe": _float(elem.get("Importe")),
+        "dec_cantidad": _decimales(elem.get("Cantidad")),
+        "dec_valor_unitario": _decimales(elem.get("ValorUnitario")),
+        "dec_importe": _decimales(elem.get("Importe")),
         "descuento": _float(elem.get("Descuento")) if elem.get("Descuento") else None,
         "objeto_imp": elem.get("ObjetoImp"),
         "tiene_impuestos": impuestos_elem is not None,
