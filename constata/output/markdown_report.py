@@ -4,7 +4,7 @@ markdown_report.py — Genera reporte ejecutivo en Markdown para el contador
 
 from datetime import datetime
 from typing import List, Dict
-from scoring.semaforo import emoji_semaforo
+from constata.scoring.semaforo import emoji_semaforo
 
 
 def generar_reporte(resultados: List[Dict], resumen: Dict) -> str:
@@ -109,6 +109,6 @@ def generar_reporte(resultados: List[Dict], resumen: Dict) -> str:
     lineas.append("- **Art. 15-A LSS** — Responsabilidad solidaria en servicios especializados")
     lineas.append("- **Doctrina Ponce** — Estándar de Materialidad Fiscal y Lógica de Negocio")
     lineas.append("")
-    lineas.append(f"*Reporte generado por cfdi-validator — {ahora}*")
+    lineas.append(f"*Reporte generado por Constata, {ahora}*")
 
     return "\n".join(lineas)

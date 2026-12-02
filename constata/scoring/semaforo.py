@@ -3,7 +3,7 @@ semaforo.py — Motor de clasificación de riesgo
 Clasifica CFDIs por semáforo y determina cuáles requieren revisión manual.
 """
 
-from config import (
+from constata.config import (
     UMBRAL_VERDE, UMBRAL_AMARILLO, UMBRAL_ROJO,
     UMBRAL_REVISION_MANUAL, MONTO_REVISION_MANUAL
 )
@@ -39,7 +39,7 @@ def emoji_semaforo(semaforo: str) -> str:
     }.get(semaforo, "❓")
 
 
-def requiere_revision_manual(resultado: dict) -> bool:
+def requiere_revision_manual(resultado: dict, umbral: int | None = None) -> bool:
     """
     Determina si un CFDI requiere revisión manual prioritaria.
 
@@ -50,6 +50,7 @@ def requiere_revision_manual(resultado: dict) -> bool:
     - Total > $500,000 con score > 30
     - Servicio especializado sin REPSE verificado
     - UUID duplicado en el lote
+    - CFDI cancelado o no encontrado en el SAT
     - Descripción genérica en monto > $200,000
 
     Args:
@@ -59,9 +60,15 @@ def requiere_revision_manual(resultado: dict) -> bool:
         True si requiere revisión manual inmediata.
     """
     score = resultado.get("score", 0)
+    umbral = UMBRAL_REVISION_MANUAL if umbral is None else umbral
 
     # Score alto
-    if score >= UMBRAL_REVISION_MANUAL:
+    if score >= umbral:
+        return True
+
+    # CFDI cancelado o que el SAT no encuentra
+    errores = resultado.get("errores_formales", [])
+    if any(e.get("codigo_error_sat") in ("SAT_CANCELADO", "SAT_NO_ENCONTRADO") for e in errores):
         return True
 
     # Lista 69-B o 69
@@ -77,11 +84,10 @@ def requiere_revision_manual(resultado: dict) -> bool:
 
     # Servicio especializado sin REPSE verificado
     repse = resultado.get("resultado_repse", {})
-    if repse.get("es_servicio_especializado") and not repse.get("consecuencias", {}).get("deduccion_isr") == "PERMITIDA":
+    if repse.get("es_servicio_especializado") and (repse.get("consecuencias") or {}).get("deduccion_isr") != "PERMITIDA":
         return True
 
     # UUID duplicado
-    errores = resultado.get("errores_formales", [])
     if any(e.get("codigo_error_sat") == "UUID_DUPLICADO" for e in errores):
         return True
 

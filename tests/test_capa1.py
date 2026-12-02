@@ -6,8 +6,7 @@ import sys
 import os
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from validaciones.capa1_formal import validar_capa1
+from constata.validaciones.capa1_formal import validar_capa1
 
 CFDI_BASE = {
     "comprobante": {

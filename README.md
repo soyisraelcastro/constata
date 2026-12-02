@@ -1,196 +1,170 @@
-# 🔍 cfdi-validator
+# Constata
 
-Validador de lotes de CFDIs tipo Ingreso para México — CFDI 4.0
+Revisa la materialidad de tus CFDIs recibidos. Toma una carpeta de XML (CFDI 4.0) y te dice cuáles revisar primero y por qué.
 
-Analiza archivos XML con **4 capas de validación** y genera reportes con semáforo de riesgo fiscal.
+- Validación formal contra el Anexo 20 y el estatus de cada CFDI en el SAT (vigente, cancelado, no encontrado).
+- Cruce de cada emisor contra las listas del SAT: Art. 69-B CFF (operaciones inexistentes) y Art. 69 CFF.
+- Lógica de negocio y materialidad: descripciones genéricas, pagos no bancarizados, giros incongruentes.
+- Servicios especializados (REPSE) y las formalidades que exigen.
+- Semáforo por CFDI y reporte del lote en Markdown, CSV y JSON.
 
----
-
-## Descripción
-
-Herramienta diseñada para contadores, despachos y auditores que necesitan revisar masivamente
-CFDIs recibidos antes de presentar declaraciones o enfrentar revisiones del SAT.
-
-### Las 4 Capas de Validación
-
-| Capa | Nombre | Fundamento |
-|------|--------|------------|
-| 1 | Validación Formal Anexo 20 | Matriz de Errores SAT CFDI40101–CFDI140228 |
-| 2 | Lógica de Negocio y Materialidad | Doctrina Ponce — Estándar de Materialidad Fiscal |
-| 3 | Scoring Algorítmico y Patrones de Red | Criterios ACMR-SAT |
-| 4 | Servicios Especializados REPSE | Art. 15-D CFF, Art. 15-A LSS |
+Constata **señala, no determina**. Prioriza qué revisar; la conclusión sobre la deducción es del contador.
 
 ---
 
 ## Instalación
 
+Requiere Python 3.10 o superior.
+
 ```bash
-pip install -r requirements.txt
+git clone https://github.com/soyisraelcastro/constata.git
+cd constata
+pip install -e ".[sat]"
 ```
+
+El extra `sat` instala [sat-dm](https://github.com/soyisraelcastro/sat-dm), que consulta las listas 69 y 69-B y el estatus de los CFDI en los servicios públicos del SAT. No pide FIEL ni contraseña. Sin ese extra (`pip install -e .`) Constata funciona solo con los XML y marca esos datos como "no verificado".
 
 ---
 
 ## Uso
 
 ```bash
-# Análisis completo (4 capas)
-python main.py --directorio ./mis_xmls
+# Análisis completo
+constata -d ./mis_xmls
 
-# Solo validación formal (Capa 1)
-python main.py -d ./xmls --modo rapido
+# Solo validación formal (más estatus en el SAT)
+constata -d ./xmls --modo rapido
 
-# Filtrar por RFC receptor y umbral personalizado
-python main.py -d ./xmls --rfc-receptor LOMA850315XY2 --umbral-score 40
+# Sin red: ni listas ni estatus
+constata -d ./xmls --sin-listas --sin-estatus
 
-# Especificar directorio de salida
-python main.py -d ./xmls --output ./reportes/junio2025
+# Filtrar por RFC receptor, cambiar el umbral de revisión y la carpeta de salida
+constata -d ./xmls --rfc-receptor LOMA850315XY2 --umbral-score 40 -o ./reportes/junio
 ```
 
-### Parámetros
+También funciona `python -m constata`.
 
 | Parámetro | Descripción | Default |
 |-----------|-------------|---------|
-| `--directorio / -d` | Ruta con archivos XML | *Requerido* |
-| `--modo` | `rapido` (Capa 1) o `completo` (4 Capas) | `completo` |
-| `--rfc-receptor` | Filtrar por RFC del receptor | Todos |
-| `--umbral-score` | Score mínimo para revisión manual | 50 |
-| `--output / -o` | Directorio de salida | `./resultados` |
-| `--sin-json` | No generar JSONs individuales | False |
+| `--directorio / -d` | Carpeta con los XML | *Requerido* |
+| `--modo` | `rapido` (capa 1) o `completo` (4 capas) | `completo` |
+| `--rfc-receptor` | Analiza solo los CFDI de ese receptor | Todos |
+| `--umbral-score` | Score a partir del cual se pide revisión manual | 50 |
+| `--output / -o` | Carpeta de salida | `./resultados` |
+| `--sin-json` | No generar un JSON por CFDI | No |
+| `--sin-listas` | No cruzar contra las listas 69 y 69-B | No |
+| `--sin-estatus` | No consultar el estatus de cada CFDI | No |
+
+La primera consulta de listas baja unos 45 MB del SAT y los guarda en `~/.sat-descarga/listas`. Después solo se renuevan si tienen más de 7 días.
 
 ---
 
-## Semáforo de Riesgo
+## Las 4 capas
 
-| Semáforo | Score | Acción |
-|----------|-------|--------|
-| ✅ VERDE | 0–20 | Bajo riesgo — continuar flujo normal |
-| ⚠️ AMARILLO | 21–50 | Riesgo moderado — monitorear |
-| 🔴 ROJO | 51–99 | Alto riesgo — revisar con el contador |
-| ⛔ NEGRO | 100+ | Crítico — posible EFOS, no deducir |
+| Capa | Qué revisa | Fundamento |
+|------|------------|------------|
+| 1 | Validación formal y estatus en el SAT | Anexo 20 RMF, arts. 29 y 29-A CFF |
+| 2 | Lógica de negocio y materialidad | Estándar Ponce, art. 27 LISR |
+| 3 | Indicadores de riesgo y listas del SAT | Arts. 69 y 69-B CFF |
+| 4 | Servicios especializados | Art. 15-D CFF, art. 27 fr. V LISR, art. 15-A LSS |
+
+### Capa 1. Validación formal
+
+- Estructura, emisor y receptor, conceptos, impuestos y timbre, con los códigos de error de la matriz del SAT (31 reglas hoy).
+- UUID repetido en el lote.
+- **Estatus en el SAT.** Un CFDI cancelado no ampara la deducción ni el acreditamiento; uno que el SAT no encuentra con ese UUID, RFC y total puede estar alterado. Los dos se marcan para revisión manual.
+
+### Capa 2. Lógica de negocio y materialidad
+
+Parte del Estándar Ponce: “la verdad no está en lo que dices que hiciste, sino en lo que consumiste para poder hacerlo”.
+
+- Descripciones genéricas o insuficientes (“Servicios”, “Honorarios varios”), con más peso en montos altos.
+- Pago en efectivo mayor a $2,000, o de combustible por cualquier monto: no cumple con el pago bancarizado del art. 27, fracción III, de la LISR.
+- Forma de pago 99 sin liquidar.
+- Emisor que factura giros incompatibles entre sí (divisiones UNSPSC).
+- Servicios intensivos en personal: avisa que hay que verificar la nómina del proveedor.
+
+### Capa 3. Indicadores de riesgo
+
+- **Listas del SAT.** Emisor en la 69-B como Presunto o Definitivo (+100, semáforo negro) o en la 69 (+50). Desvirtuado y Sentencia Favorable aparecen en el detalle por CFDI, pero no suman.
+- PPD sin un CFDI de pago en el lote que lo liquide.
+- Efectivo no bancarizado, RFC genérico en montos altos, ciclos de facturación y otros patrones del lote.
+
+El SAT no publica sus modelos de riesgo. Fuera de las listas, estos indicadores son criterio propio, no criterios oficiales, y están en revisión.
+
+### Capa 4. REPSE
+
+Para limpieza, seguridad, construcción, RH, TI en sitio y otros servicios especializados:
+
+- Detección por clave de producto o descripción.
+- Consecuencias de contratar sin registro: no deducible (art. 15-D CFF y art. 27 fr. V LISR) y responsabilidad solidaria por cuotas (art. 15-A LSS).
+- Formalidades que hay que recabar del contratista.
+
+La consulta del registro por RFC todavía no está integrada.
 
 ---
 
-## Archivos de Salida
+## Semáforo
+
+| Semáforo | Score | Lectura |
+|----------|-------|---------|
+| ✅ Verde | 0 a 20 | Sin alertas relevantes |
+| ⚠️ Amarillo | 21 a 50 | Revisar soporte |
+| 🔴 Rojo | 51 a 99 | Revisar antes de deducir |
+| ⛔ Negro | 100 o más | Emisor en 69-B: revisar de inmediato |
+
+Además del score, se pide revisión manual cuando el CFDI está cancelado o no existe en el SAT, el emisor aparece en alguna lista, hay un servicio especializado sin REPSE verificado o un UUID repetido.
+
+---
+
+## Archivos de salida
 
 ```
-resultados/20250615_103000/
-├── reporte_ejecutivo.md    # Reporte legible para el contador
-├── resumen_lote.json       # Estadísticas del lote completo
-├── alertas_criticas.csv    # Solo CFDIs ROJO/NEGRO para Excel
-└── {uuid_corto}.json       # Resultado detallado por cada CFDI
+resultados/20260615_103000/
+├── reporte_ejecutivo.md    # Reporte para el contador
+├── resumen_lote.json       # Estadísticas del lote
+├── alertas_criticas.csv    # Solo CFDIs rojo o negro, para Excel
+└── {uuid_corto}.json       # Detalle por CFDI
 ```
 
 ---
 
-## Capa 1 — Validación Formal
+## Límites
 
-Verifica el cumplimiento técnico del Anexo 20 RMF con los **códigos de error oficiales SAT**:
+- Revisa lo que ve el **receptor**. No ve la nómina, las compras ni las cancelaciones del proveedor, así que la capacidad material del proveedor se tiene que documentar aparte.
+- Que el proveedor pueda prestar el servicio no prueba que esta operación ocurrió. El contrato, los entregables y la evidencia de cada operación quedan fuera de su alcance.
+- Analiza CFDI 4.0.
 
-- Estructura del XML (Fecha, Total, SubTotal, Descuentos)
-- Emisor y Receptor (RFC, Nombre, RegimenFiscal, UsoCFDI)
-- Conceptos (ClaveProdServ, ClaveUnidad, Importe, ObjetoImp)
-- Impuestos (traslados IVA 16%/8%/0%, retenciones ISR)
-- TimbreFiscalDigital (UUID, FechaTimbrado, PAC)
-- Reglas especiales: PPD→FormaPago=99, Moneda extranjera→TipoCambio, etc.
+## En desarrollo
 
-Códigos implementados: `CFDI40101` hasta `CFDI140228` (129 validaciones).
-
----
-
-## Capa 2 — Materialidad (Doctrina Ponce)
-
-Aplica el principio: *"La verdad no está en lo que dices que hiciste, sino en lo que consumiste para poder hacerlo."*
-
-- Detección de descripciones genéricas ("Servicios", "Honorarios varios")
-- Alerta por pago en efectivo > $50,000 (Art. 27 CFF)
-- Incongruencia insumo-producto (divisiones UNSPSC incompatibles)
-- Servicios intensivos en personal sin verificación de nómina del emisor
-
----
-
-## Capa 3 — Scoring Algorítmico
-
-Tabla de scoring con 15+ factores de riesgo:
-
-- Lista 69-B activa (EFOS): **+100 pts** → semáforo NEGRO inmediato
-- Sin nómina timbrada en servicio de personal: **+40 pts**
-- RFC nuevo < 6 meses: **+20 pts**
-- Timbrado nocturno (22:00–05:00): **+15 pts**
-- Ciclos de facturación (emisor también es receptor): **+25 pts**
-
----
-
-## Capa 4 — REPSE
-
-Para servicios de limpieza, seguridad, construcción, RH, TI en sitio:
-
-- Verificación de registro REPSE en STPS
-- Sin registro: **gasto NO deducible** (Art. 15-D CFF) + multa $11,740–$117,390
-- Responsabilidad solidaria del receptor por cuotas IMSS (Art. 15-A LSS)
-- Lista de formalidades requeridas (contrato, CURP trabajadores, cuotas IMSS)
-
----
-
-## Actualización de Catálogos SAT
-
-Los catálogos deben actualizarse mensualmente:
-
-```bash
-# 1. Descargar catálogos del SAT
-# https://www.sat.gob.mx/cs/Satellite?c=SATInternet
-# Archivo: catCFDI_V_4_YYYYMMDD.xls
-
-# 2. Convertir a JSON y guardar en data/catalogos/
-# Ver instrucciones en data/catalogos/README.md
-```
-
-## Actualización Lista 69-B
-
-```bash
-# Descargar mensualmente de:
-# https://www.sat.gob.mx/consultas/76674/consulta-la-lista-de-contribuyentes
-# Guardar en: data/listas_sat/lista_69b.csv
-
-# Integrar en contexto_emisor al llamar calcular_score():
-contexto_emisor = {
-    "en_lista_69b": rfc in lista_69b_set,
-    "en_lista_69": rfc in lista_69_set,
-}
-```
-
-## Verificación REPSE
-
-```bash
-# Portal STPS: https://repse.stps.gob.mx
-# Descargar padrón → data/repse/padron_repse.json
-# Integrar en contexto_repse al llamar validar_repse()
-```
+- Checklist APIC por proveedor (Activos, Personal, Infraestructura y Capacidad).
+- Consulta de REPSE por RFC.
 
 ---
 
 ## Tests
 
 ```bash
-python -m pytest tests/ -v
-# o
-python tests/test_capa1.py
+pip install -e ".[sat,dev]"
+pytest
 ```
 
----
-
-## Fuentes Normativas
-
-- **Anexo 20 RMF 2025** — Estándar técnico CFDI 4.0 (DOF)
-- **Guía de llenado CFDI 4.0** — SAT
-- **Matriz de Errores CFDI v4.0** — SAT (25/03/2026)
-- **Art. 29 y 29-A CFF** — Obligación de expedir CFDI
-- **Art. 69-B CFF** — EFOS y EDOS (operaciones inexistentes)
-- **Art. 49-Bis CFF** (2026) — Visita domiciliaria exprés
-- **Art. 15-D CFF** — Servicios especializados REPSE
-- **Art. 27 Fr. I LISR** — Requisitos de deducción autorizada
-- **Art. 15-A LSS** — Responsabilidad solidaria
-- **Doctrina Ponce** — Alejandro Ponce Rivera, Estándar de Materialidad Fiscal
+Los tests no usan la red: las consultas al SAT se simulan.
 
 ---
 
-*cfdi-validator v1.0 — Proyecto de auditoría fiscal preventiva*
+## Fuentes normativas
+
+- Anexo 20 RMF, estándar técnico del CFDI 4.0, y Matriz de errores CFDI 4.0 del SAT.
+- CFF: arts. 29 y 29-A (comprobantes), 69 y 69-B (listas), 15-D (servicios especializados), 49-Bis (visita domiciliaria).
+- LISR: art. 27, fracciones I, III y V (requisitos de las deducciones).
+- LSS: art. 15-A (responsabilidad solidaria).
+- Estándar Ponce: Alejandro Ponce Rivera, “Estándar de Materialidad Fiscal”.
+
+Los listados y el estatus vienen de los servicios públicos del SAT a través de [sat-dm](https://github.com/soyisraelcastro/sat-dm).
+
+---
+
+## Licencia
+
+[MIT](LICENSE).

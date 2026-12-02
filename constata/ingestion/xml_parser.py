@@ -9,8 +9,7 @@ from typing import Optional, List, Dict, Any
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import CFDI_NS, TFD_NS
+from constata.config import CFDI_NS, TFD_NS, PAGO_NS
 
 
 def _tag(ns: str, nombre: str) -> str:
@@ -183,6 +182,28 @@ def parsear_cfdi(ruta_xml: str) -> Dict[str, Any]:
             if tfd_elem.get("UUID"):
                 tfd["uuid"] = tfd_elem.get("UUID")
 
+    # ── Complemento de pagos 2.0 (CFDI tipo P) ───────────────────────────────
+    pagos = []
+    if complemento is not None:
+        pagos_elem = complemento.find(_tag(PAGO_NS, "Pagos"))
+        if pagos_elem is not None:
+            for p in pagos_elem.findall(_tag(PAGO_NS, "Pago")):
+                pagos.append({
+                    "fecha_pago": p.get("FechaPago"),
+                    "forma_pago": p.get("FormaDePagoP"),
+                    "moneda": p.get("MonedaP"),
+                    "monto": _float(p.get("Monto")),
+                    "documentos": [
+                        {
+                            "id_documento": d.get("IdDocumento"),
+                            "num_parcialidad": d.get("NumParcialidad"),
+                            "imp_pagado": _float(d.get("ImpPagado")),
+                            "imp_saldo_insoluto": _float(d.get("ImpSaldoInsoluto")),
+                        }
+                        for d in p.findall(_tag(PAGO_NS, "DoctoRelacionado"))
+                    ],
+                })
+
     # ── CFDIs Relacionados ───────────────────────────────────────────────────
     cfdi_relacionados = []
     for rel_group in root.findall(_tag(CFDI_NS, "CfdiRelacionados")):
@@ -230,6 +251,7 @@ def parsear_cfdi(ruta_xml: str) -> Dict[str, Any]:
         "impuestos_globales": impuestos_globales,
         "tfd": tfd,
         "cfdi_relacionados": cfdi_relacionados,
+        "pagos": pagos,
         "info_global": info_global,
         "_meta": {
             "ruta_archivo": ruta_xml,

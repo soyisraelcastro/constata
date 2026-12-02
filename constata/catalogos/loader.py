@@ -6,7 +6,7 @@ Los catálogos se descargan del portal SAT y se almacenan en data/catalogos/
 import json
 import os
 from functools import lru_cache
-from config import CATALOGOS_DIR
+from constata.config import CATALOGOS_DIR
 
 
 @lru_cache(maxsize=None)

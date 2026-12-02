@@ -5,7 +5,7 @@ Fundamento doctrinal: Alejandro Ponce Rivera — Estándar de Materialidad Fisca
 """
 
 from typing import List, Dict, Any, Optional
-from config import MONTO_EFECTIVO_ALERTA, DESCRIPCION_MIN_CHARS, MONTO_DESCRIPCION_GENERICA
+from constata.config import MONTO_EFECTIVO_ALERTA, PREFIJO_COMBUSTIBLES, DESCRIPCION_MIN_CHARS, MONTO_DESCRIPCION_GENERICA
 
 # ── Palabras clave de descripciones genéricas ──────────────────────────────────
 DESCRIPCIONES_GENERICAS = {
@@ -185,14 +185,24 @@ def validar_materialidad(cfdi: Dict, cfdi_del_emisor: Optional[List[Dict]] = Non
             ))
 
     # ── 2. Forma de pago — trazabilidad financiera ──────────────────────────
-    if forma_pago == "01" and total > MONTO_EFECTIVO_ALERTA:
-        hallazgos.append(_hallazgo(
-            "Pago en Efectivo — Alto Monto",
-            f"FormaPago=Efectivo con Total=${total:,.2f} (supera ${MONTO_EFECTIVO_ALERTA:,.0f}). "
-            "El efectivo no deja trazabilidad bancaria. "
-            "Fundamento: Art. 27 Fr. III CFF — operaciones > $2,000 deben pagarse con cheque o transferencia.",
-            "ALTO"
-        ))
+    if forma_pago == "01":
+        es_combustible = any(
+            (c.get("clave_prod_serv") or "").startswith(PREFIJO_COMBUSTIBLES) for c in conceptos
+        )
+        if total > MONTO_EFECTIVO_ALERTA or es_combustible:
+            motivo = (
+                "es combustible, que se paga bancarizado aunque no exceda de $2,000"
+                if es_combustible and total <= MONTO_EFECTIVO_ALERTA
+                else f"excede de ${MONTO_EFECTIVO_ALERTA:,.0f}"
+            )
+            hallazgos.append(_hallazgo(
+                "Pago en Efectivo — No Deducible",
+                f"FormaPago=Efectivo con Total=${total:,.2f}; {motivo}. "
+                "Para deducirlo, el pago debe hacerse por transferencia, cheque nominativo, "
+                "tarjeta o monedero electrónico autorizado. "
+                "Fundamento: LISR art. 27, fracción III.",
+                "ALTO"
+            ))
 
     if forma_pago == "99":
         hallazgos.append(_hallazgo(
