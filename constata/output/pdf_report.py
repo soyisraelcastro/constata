@@ -237,24 +237,46 @@ def generar_pdf(
         f"Generado el {datetime.now().strftime('%d/%m/%Y %H:%M')}", "gris"))
     h.append(Spacer(1, 8))
 
-    # ── Indicadores ──
-    n_rev = resumen.get("cfdi_requieren_revision_manual", 0)
+    # ── Indicadores (dos filas de tres) ──
+    dist = resumen["distribucion_semaforo"]
+    listas_ok = listas is not None and listas.verificado
+
+    def _en_lista(clave):
+        if not listas_ok:
+            return "N/V", GRIS
+        n = len(resumen.get(clave, []))
+        return str(n), (SEMAFORO["ROJO"] if n else TINTA)
+
     kpis = [
-        ("CFDI analizados", f"{resumen['total_cfdi_analizados']}"),
-        ("Monto del lote", _dinero(resumen["monto_total_lote"])),
-        ("Revisión manual", f"{n_rev}"),
-        ("Rojo y negro", f"{resumen['distribucion_semaforo']['rojo'] + resumen['distribucion_semaforo']['negro']}"),
+        ("CFDI analizados", str(resumen["total_cfdi_analizados"]), TINTA),
+        ("Monto del lote", _dinero(resumen["monto_total_lote"]), TINTA),
+        ("Requieren revisión manual", str(resumen.get("cfdi_requieren_revision_manual", 0)), TINTA),
+        ("CFDI en riesgo alto o crítico", str(dist["rojo"] + dist["negro"]),
+         SEMAFORO["ROJO"] if dist["rojo"] + dist["negro"] else TINTA),
+        ("Emisores en la lista 69-B", *_en_lista("emisores_en_lista_69b")),
+        ("Emisores en la lista 69", *_en_lista("emisores_en_lista_69")),
     ]
-    t = Table([[_p(k, "gris") for k, _ in kpis], [_p(v, "kpi") for _, v in kpis]],
-              colWidths=[ancho / 4] * 4)
+    celdas = [
+        [_p(k, "gris"), Paragraph(_t(v), ParagraphStyle("kpi_c", parent=E["kpi"], textColor=c))]
+        for k, v, c in kpis
+    ]
+    filas = []
+    for i in (0, 3):
+        fila = celdas[i:i + 3]
+        filas += [[c[0] for c in fila], [c[1] for c in fila]]
+    t = Table(filas, colWidths=[ancho / 3] * 3)
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), FONDO),
-        ("LINEAFTER", (0, 0), (-2, -1), 0.5, colors.white),
+        ("LINEAFTER", (0, 0), (-2, -1), 0.8, colors.white),
+        ("LINEBELOW", (0, 1), (-1, 1), 0.8, colors.white),
         ("TOPPADDING", (0, 0), (-1, -1), 5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
     ]))
     h.append(t)
+    if not listas_ok:
+        h.append(Spacer(1, 2))
+        h.append(_p("N/V: no verificado. Las listas no se consultaron o el SAT no respondió.", "gris"))
 
     # ── Verificación ante el SAT ──
     h.append(_p("Verificación ante el SAT", "h2"))
@@ -271,10 +293,7 @@ def generar_pdf(
     elif not listas.verificado:
         txt_listas = f"No verificadas: {listas.error}"
     else:
-        en_69b = len(resumen.get("emisores_en_lista_69b", []))
-        en_69 = len(resumen.get("emisores_en_lista_69", []))
-        txt_listas = (f"69-B al {_fecha(listas.fecha_69b)}; 69 al {_fecha(listas.fecha_69)}. "
-                      f"Emisores en 69-B: {en_69b}. En 69: {en_69}.")
+        txt_listas = f"Lista 69-B al {_fecha(listas.fecha_69b)}; lista 69 al {_fecha(listas.fecha_69)}."
     h.append(_tabla([
         [_p("Estatus de cada CFDI", "chico"), _p(txt_estatus, "chico")],
         [_p("Listas 69 y 69-B", "chico"), _p(txt_listas, "chico")],
