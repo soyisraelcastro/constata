@@ -134,10 +134,10 @@ def _fundamentos_aplicables(errores: list, repse: dict) -> list:
     """Genera lista de fundamentos legales aplicables según los hallazgos."""
     fundamentos = set()
     if errores:
-        fundamentos.add("Anexo 20 RMF 2025 — Estándar técnico CFDI 4.0")
+        fundamentos.add("Anexo 20 RMF — Estándar técnico CFDI 4.0")
         fundamentos.add("Art. 29 y 29-A CFF — Requisitos de los CFDI")
     if any(e.get("codigo_error_sat") in ("SAT_CANCELADO", "SAT_NO_ENCONTRADO") for e in errores):
-        fundamentos.add("Art. 29 CFF y LISR art. 27 fr. III — CFDI vigente como requisito de deducción")
+        fundamentos.add("Art. 29 CFF (verificación en el portal del SAT) y LISR art. 27 fr. III — deducción amparada con CFDI")
     if repse.get("es_servicio_especializado"):
         fundamentos.update(repse.get("marco_legal", []))
     return sorted(fundamentos)

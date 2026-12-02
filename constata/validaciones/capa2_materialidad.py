@@ -180,7 +180,7 @@ def validar_materialidad(cfdi: Dict, cfdi_del_emisor: Optional[List[Dict]] = Non
                 f"Concepto {idx+1}: '{nombre_serv}' (ClaveProdServ={clave}) es un servicio "
                 f"que requiere personal para ejecutarse. Verificar que el emisor tenga "
                 f"CFDIs de nómina emitidos en el mismo período. "
-                "Sin nómina timbrada = operación materialmente imposible (Pilar P — Doctrina Ponce).",
+                "Sin nómina timbrada = operación materialmente imposible (personal: art. 69-B CFF, primer párrafo, y Estándar Ponce).",
                 "ALTO"
             ))
 

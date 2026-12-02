@@ -1,7 +1,7 @@
 """
 capa1_formal.py — Validaciones formales del Anexo 20 CFDI 4.0
 Implementa las reglas de validación con los códigos de error oficiales del SAT.
-Fuente: Matriz de Errores CFDI v4.0 (25/03/2026), Anexo 20 RMF 2025
+Fuente: Matriz de Errores CFDI v4.0 (25/03/2026), Anexo 20 RMF
 """
 
 import re
